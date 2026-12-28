@@ -18,7 +18,7 @@ commands:
   diff           print what differs between two derivations
   eval-jobs      print a jobset's derivations as JSON lines (nix-eval-jobs)
   print-dev-env  print the environment of a flake's devShell, for direnv
-  flake          prefetch a source or lock the inputs of a local flake
+  flake          prefetch, lock, inspect or archive a flake
   prefetch       print the hash of a URL or of a fixed-output derivation
   lint           list the lints and the levels a run would use
   parse          parse Nix files and print or check the syntax tree
@@ -297,7 +297,7 @@ fn parts(cmd: Option<&str>) -> Option<[&'static str; 2]> {
         "diff" => [DIFF, ""],
         "eval-jobs" => [EVAL_JOBS, ""],
         "print-dev-env" => [PRINT_DEV_ENV, ""],
-        "flake" => [prefetch::FLAKE_HELP, ""],
+        "flake" => [crate::cli::flake::HELP, ""],
         "prefetch" => [prefetch::HELP, INPUT],
         "plumbing" => [plumbing::HELP, INPUT],
         "lint" => [LINT, ""],

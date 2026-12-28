@@ -5,10 +5,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde_json::{Value, json};
+
+use crate::builtins::{fetch, text};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::eval::{EvalConfig, EvalResult, Evaluator, Pos};
 use crate::source::{self, AttrVal, Attrs, Lock, SourceRef, lock};
+use crate::store::path::StorePath;
 use crate::sys;
 
 pub use crate::flake::FlakeRef;
@@ -118,4 +122,83 @@ impl Info {
         }
         Ok(out)
     }
+}
+
+/// Inspect a locked flake without calling its outputs or fetching its inputs.
+pub fn metadata(ev: &mut Evaluator, fr: &FlakeRef) -> Result<Value> {
+    let tree = tree(ev, &fr.source)?;
+    let flake = crate::flake::read_flake_tree(ev, fr, tree, true, true)?;
+    let mut locked = source::attrs_json(&flake.root.attrs);
+    locked["__final"] = json!(true);
+    let mut out = json!({
+        "path": flake.root.path.to_full_string(),
+        "lastModified": locked["lastModified"],
+        "locked": locked,
+        "locks": flake.lock.json,
+    });
+    if let Some(rev) = flake.root.rev() {
+        out["revision"] = json!(rev);
+    }
+    if let Some(d) = flake.attrs.get(ev.sym(b"description")) {
+        let s =
+            ev.force_string_no_ctx(d.cell.get(), d.pos, "while reading the flake description")?;
+        out["description"] = json!(String::from_utf8_lossy(s));
+    }
+    Ok(out)
+}
+
+/// Fetch the sources in the lock, retaining input names (not node IDs).
+/// The caller registers the returned paths before printing the archive.
+pub fn archive(ev: &mut Evaluator, fr: &FlakeRef) -> Result<(Value, Vec<StorePath>)> {
+    let tree = tree(ev, &fr.source)?;
+    let flake = crate::flake::read_flake_tree(ev, fr, tree, true, true)?;
+    let mut paths = vec![flake.root.path];
+    let mut seen = std::collections::HashSet::new();
+    let result = archive_node(ev, &flake.lock, &flake.lock.root, &mut paths, &mut seen, 0)?;
+    Ok((result, paths))
+}
+
+fn archive_node<'a>(
+    ev: &mut Evaluator,
+    lock: &'a Lock,
+    key: &'a str,
+    paths: &mut Vec<StorePath>,
+    seen: &mut std::collections::HashSet<&'a str>,
+    depth: usize,
+) -> Result<Value> {
+    // Nix writes a tree of direct edges. Never expand a cycle or a DAG
+    // exponentially when handed a malformed lock.
+    if depth > 128 || !seen.insert(key) {
+        return Err(Error::Flake(format!(
+            "repeated or deeply nested node '{key}'"
+        )));
+    }
+    let node = &lock.json["nodes"][key];
+    let mut out = json!({"inputs": {}});
+    let locked = &node["locked"];
+    if key == lock.root {
+        out["path"] = json!(paths[0].to_full_string());
+    } else if !(locked["type"] == "path"
+        && locked["path"].as_str().is_some_and(|p| !p.starts_with('/')))
+    {
+        // As in call-flake.nix, dir selects a subdirectory after the fetch.
+        let mut attrs = locked.clone();
+        if let Some(m) = attrs.as_object_mut() {
+            m.remove("dir");
+        }
+        let raw = ev.mk_string(attrs.to_string().as_bytes());
+        let input = text::json::from_json(ev, &[raw], Pos::NONE)?;
+        let tree = fetch::fetch_tree_source(ev, input, Pos::NONE)?;
+        out["path"] = json!(tree.path.to_full_string());
+        paths.push(tree.path);
+    }
+    if let Some(inputs) = node["inputs"].as_object() {
+        for (name, spec) in inputs {
+            // A follows array points to a source already archived elsewhere.
+            if let Some(child) = spec.as_str() {
+                out["inputs"][name] = archive_node(ev, lock, child, paths, seen, depth + 1)?;
+            }
+        }
+    }
+    Ok(out)
 }

@@ -2295,3 +2295,66 @@ fn a_git_working_tree_caches() {
         )
     });
 }
+
+#[test]
+fn inspect_locked_wrapper() {
+    let Some(f) = F::new() else { return };
+    let root = f.w("wrapper");
+    let dep = f.w("dep");
+    let pkgs = f.w("pkgs");
+    f.s.write(
+        "dep/flake.nix",
+        &format!(
+            r#"{{
+        inputs.nixpkgs.url = "path:{pkgs}";
+        outputs = _: throw "unused";
+    }}"#
+        ),
+    );
+    f.s.write("wrapper/sub/file", "part of the root");
+    f.s.write(
+        "wrapper/flake.nix",
+        &format!(
+            r#"{{
+        description = "wrapper";
+        inputs.dep.url = "path:{dep}";
+        inputs.alias.follows = "dep/nixpkgs";
+        inputs.sub = {{ url = "path:./sub"; flake = false; }};
+        outputs = _: throw "unused";
+    }}"#
+        ),
+    );
+    // Lock in another store so only iets can have populated this one.
+    ok(f.s
+        .nix("nix")
+        .args(["flake", "lock", "--store", &f.w("other"), &root]));
+    let inspect = |op: &str| {
+        let o = ok(f.iets().envs(f.no_nix()).current_dir(&root).args([
+            "flake",
+            op,
+            "--json",
+            "--impure",
+            "--no-write-lock-file",
+        ]));
+        serde_json::from_slice::<Value>(&o.stdout).unwrap()
+    };
+    let metadata = inspect("metadata");
+    let archive = inspect("archive");
+    let nested = &archive["inputs"]["dep"]["inputs"]["nixpkgs"];
+    assert!(
+        Path::new(nested["path"].as_str().unwrap())
+            .join("flake.nix")
+            .is_file()
+    );
+    assert_eq!(archive["inputs"]["sub"], json!({"inputs": {}}));
+    assert!(archive["inputs"].get("alias").is_none());
+    let reference = |op: &str| {
+        let o = ok(f.s.nix("nix").args(["flake", op, "--json", &root]));
+        serde_json::from_slice::<Value>(&o.stdout).unwrap()
+    };
+    assert_eq!(archive, reference("archive"));
+    let expected = reference("metadata");
+    for key in ["locks", "path", "description", "lastModified", "locked"] {
+        assert_eq!(metadata[key], expected[key], "{key}");
+    }
+}
