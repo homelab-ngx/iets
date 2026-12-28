@@ -162,7 +162,8 @@ Exit: 0 they are equal, 1 they differ, 2 trouble.
   --all                 walk every level
   --json                print the difference as one JSON object
   --closure             compare the output closures by package and version,
-                        as nvd does; the outputs must be in the store
+                        as nvd does; the outputs must be in the store, and
+                        A and B can also be output store paths
   --builder URL         the store --closure asks (default: daemon)
   -f, --file FILE       the same as the positional FILE
   -I P=PATH, --arg N E, --argstr N S, --option N V, --impure  as for eval

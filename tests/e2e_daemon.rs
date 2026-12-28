@@ -452,6 +452,109 @@ fn a_path_on_stdout_or_a_failure() {
     assert!(!wrong.status.success() && stdout(&wrong).is_empty());
 }
 
+/// `iets diff --closure` takes an output store path where it takes a
+/// derivation, on either side, and the JSON has the same shape.
+#[test]
+fn a_closure_diff_of_outputs_and_derivations() {
+    let s = store!();
+    let file = s.write(
+        "cd/systems.nix",
+        r#"let
+  mk = name: deps: derivation {
+    inherit name;
+    system = "@SYSTEM@";
+    builder = "@SHELL@";
+    args = [ "-c" "echo @NONCE@ ${toString deps} > $out" ];
+  };
+in {
+  a = mk "sys" [ (mk "hello-2.12" [ ]) (mk "libfoo-1.2" [ ]) (mk "same-1" [ ]) ];
+  b = mk "sys" [ (mk "hello-2.12.1" [ ]) (mk "libbar" [ ]) (mk "same-1" [ ]) ];
+  unbuilt = mk "unbuilt" [ ];
+}
+"#,
+    );
+    let file = file.to_str().unwrap();
+    let side = |attr: &str| {
+        let drv = stdout(&ok(s.nix("nix-instantiate").args([file, "-A", attr])));
+        let out = s.nix_store(&["-r", &drv]);
+        (drv, out)
+    };
+    let ((drv_a, out_a), (drv_b, out_b)) = (side("a"), side("b"));
+    let diff = |args: &[&str]| {
+        let o = s.iets().args(["diff", "--closure"]).args(args).output();
+        let o = o.unwrap();
+        (o.status.code(), stdout(&o), stderr(&o))
+    };
+
+    for (a, b) in [
+        (&drv_a, &drv_b),
+        (&out_a, &out_b),
+        (&out_a, &drv_b),
+        (&drv_a, &out_b),
+        // as a shell completes a directory
+        (&format!("{out_a}/"), &out_b),
+    ] {
+        let (rc, out, err) = diff(&["--json", a, b]);
+        assert_eq!(rc, Some(1), "{a} {b}: {err}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&out).unwrap(),
+            serde_json::json!({
+                "a": a.trim_end_matches('/'),
+                "b": b,
+                "equal": false,
+                "packages": [
+                    {"change": "changed", "name": "hello", "a": ["2.12"], "b": ["2.12.1"]},
+                    {"change": "added", "name": "libbar", "a": [], "b": [""]},
+                    {"change": "removed", "name": "libfoo", "a": ["1.2"], "b": []},
+                ],
+            }),
+        );
+    }
+
+    // an evaluated side next to an output
+    fs::write(s.dir().join("cd/b.nix"), "(import ./systems.nix).b\n").unwrap();
+    let (rc, out, err) = diff(&[&out_a, "cd/b.nix"]);
+    assert_eq!(rc, Some(1), "{err}");
+    let want = "changed hello 2.12 -> 2.12.1\nadded   libbar \nremoved libfoo 1.2";
+    assert_eq!(out.trim_end(), want);
+
+    let (rc, out, err) = diff(&["--json", &out_a, &drv_a]);
+    assert_eq!(rc, Some(0), "{err}");
+    let v: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        (&v["equal"], &v["packages"]),
+        (&true.into(), &Value::Array(vec![]))
+    );
+
+    let missing = s.store_dir().join(format!("{}-gone", "0".repeat(32)));
+    let missing = missing.to_str().unwrap();
+    let (rc, out, err) = diff(&["--log-format", "internal-json", &out_a, missing]);
+    assert_eq!((rc, out.as_str()), (Some(2), ""));
+    assert!(
+        err.contains(&format!("'{missing}' is not in the store")),
+        "{err}"
+    );
+
+    // only a derivation says how to make what is missing
+    assert!(!err.contains("iets build"), "{err}");
+    let unbuilt = stdout(&ok(s.nix("nix-instantiate").args([file, "-A", "unbuilt"])));
+    let (rc, _, err) = diff(&["--log-format", "internal-json", &out_a, &unbuilt]);
+    assert_eq!(rc, Some(2), "{err}");
+    assert!(
+        err.contains(&format!("build it first: iets build {unbuilt}")),
+        "{err}"
+    );
+
+    // -A selects from a file in the store, which is evaluated as before
+    let stored = stdout(&ok(s.nix("nix-store").args(["--add", file])));
+    let (rc, out, err) = diff(&["-A", "a", "-A", "b", &stored]);
+    assert_eq!((rc, out.trim_end()), (Some(1), want), "{err}");
+
+    // without --closure an output is no derivation, and is not read as one
+    let o = s.iets().args(["diff", &out_a, &out_b]).output().unwrap();
+    assert_eq!((o.status.code(), stdout(&o).as_str()), (Some(2), ""));
+}
+
 /// `--cores`, `-j` and `--option` reach the daemon in `SetOptions`, as Nix's
 /// client sends them: the build sees the cores as `NIX_BUILD_CORES`.
 #[test]

@@ -82,8 +82,8 @@ You get a `hint` only when iets is sure of the fix:
   and the hint is the `git -C "R" add "F"` that makes it visible.
 - A `fetchTree` call on an input with no `narHash` says to pass one, or
   to run `nix flake update`.
-- `iets diff --closure` on an output that is not in the store names the
-  `iets build` that makes it.
+- `iets diff --closure` on a derivation whose output is not in the store
+  names the `iets build` that makes it.
 - `iets search` with no results says to use fewer or shorter regexes.
 - `fetchMercurial` names classic mode, which falls back to Nix.
 
