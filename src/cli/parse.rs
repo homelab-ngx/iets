@@ -81,8 +81,8 @@ fn cmd_check(files: Vec<String>) -> i32 {
         for file in &files {
             match read(file) {
                 Ok(src) => {
-                    if let Err(r) = api::check_source(ev, file.as_bytes(), &src) {
-                        code = r.emit();
+                    if let Err(e) = api::check_source(ev, file.as_bytes(), &src) {
+                        code = api::report(ev, &e);
                     }
                 }
                 Err(e) => code = error::Error::io(format!("cannot read {file}"), e).report(),
