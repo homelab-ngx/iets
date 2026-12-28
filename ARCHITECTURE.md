@@ -193,7 +193,7 @@ What each command is written against. The operation layer is
 | Command | Operations | The command's own part |
 |:---|:---|:---|
 | `iets eval` | `eval` | the `nix-instantiate --eval` printer, `--timings` |
-| `iets build` | `api::installable::roots_of`, `plan`, `missing`, `build`, through `api::build::Dispatch` | the closing line, the `--dry-run` text, `render_size`, the `fix-hashes` prompts, the `.drv` legacy input |
+| `iets build` | `api::installable::roots_of`, `plan`, `missing`, `build`, through `api::build::Dispatch` | the closing line, the `fix-hashes` prompts, the `.drv` legacy input |
 | `iets search` | `index` | regex compile and match, `--exclude`, colour, `--pretty`, the no-results hint |
 | `iets diff` | `resolve`, `drv-diff`, `closure-diff` | the text rendering, the `diff(1)` exit codes |
 | `iets eval-jobs` | `jobs` | the worker/collector process model, `--max-memory-size`, the summary line |

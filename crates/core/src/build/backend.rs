@@ -146,9 +146,7 @@ pub trait Backend {
     /// What building `jobs` would build and fetch.
     fn missing(&mut self, jobs: &[Job], on_event: &mut dyn FnMut(Event)) -> Result<Missing> {
         let _ = (jobs, on_event);
-        Err(Error::Usage(
-            "--dry-run needs a worker-protocol builder".into(),
-        ))
+        Err(Error::Usage("--dry-run needs a worker-protocol builder".into()).local())
     }
 
     /// Output name to store path for a derivation that built.
@@ -398,7 +396,7 @@ impl Backend for Worker {
         let t0 = Instant::now();
         plan::prehash_drvs(objects);
         let before = self.conn.bytes_sent();
-        let mut copying = Copying::new(objects.len(), "local", &self.transport.uri());
+        let mut copying = Copying::upload(objects.len(), &self.transport.uri());
         let mut body = |w: &mut dyn Write| -> io::Result<()> {
             wire::write_u64(w, objects.len() as u64)?;
             for o in objects {

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde_json::{Value, json};
 
 use crate::build::Outcome;
+use crate::display::render_size;
 use crate::remote::plan::Plan;
 use crate::remote::worker;
 use crate::store::drvdiff::Diff;
@@ -51,6 +52,40 @@ impl Missing {
             download_size: m.download_size,
             nar_size: m.nar_size,
         }
+    }
+
+    /// The messages of shared.cc:printMissing.
+    pub fn lines(&self) -> Vec<String> {
+        let sizes = format!(
+            "{} download, {} unpacked",
+            render_size(self.download_size),
+            render_size(self.nar_size)
+        );
+        let unknown = "don't know how to build these paths:".to_string();
+        let sections = [
+            (
+                &self.will_build,
+                "this derivation will be built:".into(),
+                format!("these {} derivations will be built:", self.will_build.len()),
+            ),
+            (
+                &self.will_substitute,
+                format!("this path will be fetched ({sizes}):"),
+                format!(
+                    "these {} paths will be fetched ({sizes}):",
+                    self.will_substitute.len()
+                ),
+            ),
+            (&self.unknown, unknown.clone(), unknown),
+        ];
+        let mut lines = Vec::new();
+        for (paths, one, many) in sections {
+            if !paths.is_empty() {
+                lines.push(if paths.len() == 1 { one } else { many });
+                lines.extend(paths.iter().map(|p| format!("  {p}")));
+            }
+        }
+        lines
     }
 }
 
@@ -203,6 +238,45 @@ mod tests {
         assert_eq!(
             Missing::of(&missing, &Plan::default()).will_substitute,
             expected
+        );
+    }
+
+    #[test]
+    fn a_plan_reads_as_nix_prints_it() {
+        let p = |n: &str| format!("/nix/store/{:032}-{n}", 0);
+        let one = Missing {
+            will_build: vec![p("a.drv")],
+            will_substitute: vec![p("b")],
+            unknown: vec![],
+            download_size: 1_572_864,
+            nar_size: 6_000_000_000,
+        };
+        let sizes = "1.5 MiB download, 5.6 GiB unpacked";
+        assert_eq!(
+            one.lines(),
+            [
+                "this derivation will be built:".to_string(),
+                format!("  {}", p("a.drv")),
+                format!("this path will be fetched ({sizes}):"),
+                format!("  {}", p("b")),
+            ]
+        );
+        let two = Missing {
+            will_build: vec![p("a.drv"), p("c.drv")],
+            will_substitute: vec![p("b"), p("d")],
+            unknown: vec![p("e")],
+            ..one
+        };
+        let heads: Vec<String> = (two.lines().into_iter())
+            .filter(|l| !l.starts_with("  "))
+            .collect();
+        assert_eq!(
+            heads,
+            [
+                "these 2 derivations will be built:".to_string(),
+                format!("these 2 paths will be fetched ({sizes}):"),
+                "don't know how to build these paths:".to_string(),
+            ]
         );
     }
 }

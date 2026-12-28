@@ -6,7 +6,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{self, Read, Write};
 
 use crate::error::{Error, Result};
-use crate::log::{ACT_COPY_PATH, ACT_COPY_PATHS, Activity, LVL_INFO, RES_PROGRESS};
+use crate::log::{
+    self, ACT_COPY_PATH, ACT_COPY_PATHS, ACT_UNKNOWN, Activity, LVL_INFO, LVL_TALKATIVE,
+    RES_PROGRESS,
+};
 use crate::store::path::StorePath;
 
 use super::event::Event;
@@ -129,6 +132,8 @@ pub fn topo_sort(infos: &HashMap<StorePath, PathInfo>) -> Vec<StorePath> {
 /// `copying path` activity per path while it goes out.
 pub struct Copying {
     all: Activity,
+    level: u64,
+    path_type: u64,
     n: usize,
     done: usize,
     from: String,
@@ -137,9 +142,26 @@ pub struct Copying {
 
 impl Copying {
     pub fn new(n: usize, from: &str, to: &str) -> Copying {
+        Copying::typed(n, from, to, LVL_INFO, (ACT_COPY_PATHS, ACT_COPY_PATH))
+    }
+
+    /// The derivations and sources of a build on their way to its store. Nix
+    /// writes them there as it evaluates, with no copy activity, so under its
+    /// names a reader that counts copies must not see any.
+    pub fn upload(n: usize, to: &str) -> Copying {
+        if log::classic() {
+            Copying::typed(n, "local", to, LVL_TALKATIVE, (ACT_UNKNOWN, ACT_UNKNOWN))
+        } else {
+            Copying::new(n, "local", to)
+        }
+    }
+
+    fn typed(n: usize, from: &str, to: &str, level: u64, (all, one): (u64, u64)) -> Copying {
         let text = format!("copying {n} paths");
         Copying {
-            all: Activity::new(LVL_INFO, ACT_COPY_PATHS, &text, vec![]),
+            all: Activity::new(level, all, &text, vec![]),
+            level,
+            path_type: one,
             n,
             done: 0,
             from: from.to_string(),
@@ -160,6 +182,6 @@ impl Copying {
             _ => format!("copying path '{path}' from '{from}' to '{to}'"),
         };
         let f = vec![path.into(), from.as_str().into(), to.as_str().into()];
-        Activity::under(self.all.0, LVL_INFO, ACT_COPY_PATH, &text, f)
+        Activity::under(self.all.0, self.level, self.path_type, &text, f)
     }
 }

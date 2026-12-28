@@ -358,7 +358,18 @@ impl Dispatcher {
     /// Uploads what the batch needs and builds it in one op. Targets whose
     /// drv was already dispatched are dropped.
     pub fn submit(&mut self, up: &mut dyn Uploader, batch: Vec<Target>) -> Result<Vec<Outcome>> {
-        let r = self.submit_op(up, batch);
+        self.submit_announced(up, batch, None)
+    }
+
+    /// [`Dispatcher::submit`]. `announce` hears what the builds take before
+    /// they start, unless there is nothing to build or the backend can't tell.
+    pub fn submit_announced(
+        &mut self,
+        up: &mut dyn Uploader,
+        batch: Vec<Target>,
+        announce: Option<&dyn Fn(&Missing)>,
+    ) -> Result<Vec<Outcome>> {
+        let r = self.submit_op(up, batch, announce);
         // or the ops of other connections on the renderer wait for it
         if r.is_err() {
             self.reporter.release();
@@ -366,7 +377,12 @@ impl Dispatcher {
         r
     }
 
-    fn submit_op(&mut self, up: &mut dyn Uploader, batch: Vec<Target>) -> Result<Vec<Outcome>> {
+    fn submit_op(
+        &mut self,
+        up: &mut dyn Uploader,
+        batch: Vec<Target>,
+        announce: Option<&dyn Fn(&Missing)>,
+    ) -> Result<Vec<Outcome>> {
         let mut pending = HashSet::new();
         let batch: Vec<Target> = batch
             .into_iter()
@@ -384,6 +400,7 @@ impl Dispatcher {
         // for one derivation, and neither says whether it succeeded.
         self.reporter.owns(by_drv.keys().cloned());
 
+        let jobs: Vec<backend::Job> = batch.iter().map(backend::Job::from).collect();
         let built = static_outputs(up, &batch, &roots);
         let held = match &built {
             Some(o) => {
@@ -400,6 +417,14 @@ impl Dispatcher {
             let mut on_event = event_sink(&mut self.reporter, &self.prov, &by_drv);
             let stats = up.upload(&mut *self.backend, &roots, &mut on_event)?;
             self.upload.merge(stats);
+            if let Some(announce) = announce {
+                match self.backend.missing(&jobs, &mut on_event) {
+                    Ok(m) => announce(&m),
+                    // not asked: `grpc://` has no such question
+                    Err(e) if e.is_local() => {}
+                    Err(e) => return Err(e),
+                }
+            }
         }
         // A failed preflight never dispatched a build. Once submitted, a transport
         // error can leave the remote outcome unknown.
@@ -409,7 +434,6 @@ impl Dispatcher {
                 .map(|d| (d.clone(), backend::Status::ok()))
                 .collect(),
             false => {
-                let jobs: Vec<backend::Job> = batch.iter().map(backend::Job::from).collect();
                 let drvs = |deep: bool| up.drvs(&roots, deep);
                 let b = backend::Batch {
                     jobs: &jobs,
