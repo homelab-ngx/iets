@@ -394,7 +394,7 @@ const SET_OPTIONS_FIELDS: &[&str] = &[
 
 /// The settings of the override map that native commands send too. It is
 /// where the daemon builds, and changes nothing that the daemon trusts.
-const NATIVE_OVERRIDES: &[&str] = &["build-dir"];
+pub const NATIVE_OVERRIDES: &[&str] = &["build-dir"];
 
 /// The store settings iets's own fetcher reads as well (`fetch::http`): every
 /// command evaluates, so it applies them whatever its store takes.

@@ -361,6 +361,8 @@ tmpfs. It holds for the builds of an import too, and the daemon takes it from
 a trusted user only. Other native commands
 use the default fields, except for the builds of an import. A store setting supplied with `--option` gives
 an `ignored-setting` warning when the command cannot apply it to the builder.
+For the imports of the other commands iets does not look at the builder: an
+`ssh-ng://` or `grpc://` one gets no `build-dir`, without a warning.
 Settings from nix.conf and `$NIX_CONFIG` do not trigger this warning.
 
 A `grpc://` builder has no `SetOptions`. Each build request carries

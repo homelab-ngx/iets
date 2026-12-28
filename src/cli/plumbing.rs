@@ -10,7 +10,6 @@ use crate::api::fetch::{drv_hash, url_hash};
 use crate::api::installable::{self, Prefixes, Want, drv_roots};
 use crate::api::render::{Fetched, Missing, Outcomes, Report};
 use crate::api::{self, build as apibuild};
-use crate::argv;
 use crate::build::Target;
 use crate::build::render::Style;
 use crate::cli::build::source_override;
@@ -29,6 +28,7 @@ use crate::store::drv;
 use crate::store::hash::HashAlgo;
 use crate::store::path::{StorePath, store_dir};
 use crate::sys::OsStrExt;
+use crate::{argv, config};
 
 pub const HELP: &str = "\
 usage: iets plumbing OP [FLAGS] ...
@@ -177,7 +177,7 @@ fn resolve(argv: &[String]) -> i32 {
         "--no-drvs" => o.drvs = false,
         s => rest.push(s.to_string()),
     });
-    let a = parse_eval_args(&rest);
+    let a = parse_eval_args(&rest, config::NATIVE_OVERRIDES);
     if a.input.is_none() {
         arg_error("nothing to resolve: give -E EXPR, FILE or FLAKEREF[#FRAGMENT]")
     }
@@ -683,13 +683,13 @@ pub fn fetch(unpack: bool, algo: HashAlgo, rest: Vec<String>, json: bool) -> i32
         if unpack {
             arg_error("--unpack applies to a URL; a derivation says how it is hashed")
         }
-        let a = parse_eval_args(&rest);
+        let a = parse_eval_args(&rest, &[]);
         return cli::run_parallel(run_for(&a), move |ev, _| hash_of_drv(ev, a, json));
     };
     let mut rest = rest;
     let url = rest.remove(at);
     // what is left are flags only (--log-format, --show-trace, …)
-    parse_eval_args(&rest);
+    parse_eval_args(&rest, &[]);
     match url_hash(&url, unpack, algo) {
         Ok(h) => hash_line(json, &h.to_sri(), "url", &url),
         Err(e) => e.report(),

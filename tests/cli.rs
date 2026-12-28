@@ -194,6 +194,19 @@ fn native_commands_warn_once_and_continue_for_ignored_features(
     }
 }
 
+/// The imports of an evaluation build in `build-dir`; the fetch of `prefetch`
+/// does not, and says so.
+#[rstest]
+fn build_dir_is_ignored_only_where_nothing_uses_it(bin: Iets) {
+    let warns = |args: &[&str]| {
+        let o = bin.cmd().args(args).output().unwrap();
+        stderr(&o).contains("setting 'build-dir' is ignored")
+    };
+    let flags = ["--option", "build-dir", "/ram", "-E", "1"];
+    assert!(!warns(&[&["eval"], &flags[..]].concat()));
+    assert!(warns(&[&["prefetch"], &flags[..]].concat()));
+}
+
 #[rstest]
 fn run_shares_arguments_between_selection_and_the_final_call(bin: Iets) {
     let expr = "{x}: builtins.seq x { a = {x}: builtins.seq x (throw \"selected\"); }";
