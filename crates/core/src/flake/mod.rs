@@ -443,7 +443,7 @@ pub(crate) fn read_flake_tree(
     if top {
         ev.known.mark_root(&root.path, fr.source.local());
     }
-    check_declared_inputs(ev, attrs, inputs, &lock, pos)?;
+    check_declared_inputs(ev, attrs, inputs, &lock, flake_dir, pos)?;
     if top && attrs.get(ev.sym(b"nixConfig")).is_some() {
         ignored::nix_config_seen();
     }
@@ -901,12 +901,13 @@ fn check_declared_inputs(
     attrs: &'static AttrsObj,
     inputs: Option<&'static AttrsObj>,
     lock: &lock::Lock,
+    flake_dir: &[u8],
     pos: Pos,
 ) -> EvalResult<()> {
     let self_sym = ev.sym(b"self");
     // before 'outputs' is forced, which can evaluate a computed declaration
     if let Some(inputs) = inputs {
-        check_inputs(ev, lock, &lock.root, "", inputs, pos)?;
+        check_inputs(ev, lock, &lock.root, "", inputs, flake_dir, pos)?;
     }
     let mut declared = Vec::new();
     if let Some(a) = inputs {
@@ -951,6 +952,7 @@ fn check_inputs(
     node: &str,
     path: &str,
     inputs: &'static AttrsObj,
+    flake_dir: &[u8],
     pos: Pos,
 ) -> EvalResult<()> {
     for a in inputs.iter() {
@@ -971,7 +973,7 @@ fn check_inputs(
             format!("{path}/{name}")
         };
         let decl = ev.force_attrs(a.cell.get(), pos, "while evaluating a flake input")?;
-        let (want, sub) = input_decl(ev, decl, &at, pos)?;
+        let (want, sub) = input_decl(ev, decl, &at, flake_dir, pos)?;
         if let Some(why) = lock.disagrees(node, &name, &want) {
             let m = format!("{LOCK_ERROR} (input '{at}' {why}, not in flake.lock)");
             return Err(EvalError::boxed(ErrorKind::Unsupported, m, pos));
@@ -980,7 +982,7 @@ fn check_inputs(
             && let Some(child) = lock.child(node, &name)
         {
             let sub = ev.force_attrs(sub, pos, "while evaluating the 'inputs' of a flake input")?;
-            check_inputs(ev, lock, child, &at, sub, pos)?;
+            check_inputs(ev, lock, child, &at, sub, flake_dir, pos)?;
         }
     }
     Ok(())
@@ -990,6 +992,7 @@ fn input_decl(
     ev: &mut Evaluator,
     decl: &'static AttrsObj,
     at: &str,
+    flake_dir: &[u8],
     pos: Pos,
 ) -> EvalResult<(Declared, Option<Word>)> {
     // flake.cc:parseFlakeInput reads an attribute without evaluating it
@@ -1030,7 +1033,7 @@ fn input_decl(
                 }
                 None => true,
             };
-            declared_ref(ev, u, require_tree)?
+            declared_ref(ev, u, require_tree, flake_dir)?
         }
         (None, None) => Declared::Unknown,
     };
@@ -1076,13 +1079,24 @@ fn declared_attrs(ev: &mut Evaluator, decl: &'static AttrsObj) -> EvalResult<Dec
     Ok(Declared::Ref(shown, original))
 }
 
-/// A url string as the lock's `original` holds it; a path value or a url
-/// of a form iets does not support is not compared.
-fn declared_ref(ev: &mut Evaluator, url: Word, require_tree: bool) -> EvalResult<Declared> {
-    let Value::String(s) = ev.force(url)?.view() else {
-        return Ok(Declared::Unknown);
+/// The input's `url` as the lock's `original` holds it.
+fn declared_ref(
+    ev: &mut Evaluator,
+    url: Word,
+    require_tree: bool,
+    flake_dir: &[u8],
+) -> EvalResult<Declared> {
+    let url = match ev.force(url)?.view() {
+        Value::String(s) => String::from_utf8_lossy(s.bytes).into_owned(),
+        // A path literal is absolute in the evaluator. Nix records it
+        // relative to the directory of the declaring flake.nix.
+        Value::Path(p) => match p.path.strip_prefix(flake_dir) {
+            Some(b"") => "path:.".into(),
+            Some([b'/', rest @ ..]) => format!("path:{}", String::from_utf8_lossy(rest)),
+            _ => return Ok(Declared::Unknown),
+        },
+        _ => return Ok(Declared::Unknown),
     };
-    let url = String::from_utf8_lossy(s.bytes).into_owned();
     let mut p = match flakeref::parse_with_tree(&url, require_tree) {
         Ok(p) => p,
         // Nix refuses the url before it reads the lock
