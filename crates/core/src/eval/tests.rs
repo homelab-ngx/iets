@@ -977,6 +977,19 @@ fn masks64_matches_the_scalar_masks_on_any_block(tc: hegel::TestCase) {
 }
 
 #[test]
+fn an_inherit_resolves_its_names_like_nix() {
+    for src in ["{ inherit (foo); }", "rec { inherit (foo); }"] {
+        assert!(eval_err(src).contains("undefined variable 'foo'"), "{src}");
+    }
+    assert_eq!(eval_str(r#"{ inherit (throw "unused"); }"#), "{ }");
+    assert!(eval_err("{ inherit __curPos; }").contains("undefined variable '__curPos'"));
+    assert_eq!(
+        eval_str("let __curPos = 42; in { inherit __curPos; }"),
+        "{ __curPos = 42; }"
+    );
+}
+
+#[test]
 fn failed_builtin_selection_tail_is_bound_once() {
     let mut ev = Evaluator::new();
     let source = b"builtins.langVersion.${if builtins.currentTime then missing else 1}";

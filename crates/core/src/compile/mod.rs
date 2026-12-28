@@ -305,6 +305,12 @@ impl<'a> Compiler<'a> {
         if sym == self.sym_cur_pos {
             return Ok(self.alloc(Ir::CurPos(pos)));
         }
+        self.lookup_ir(sym, pos)
+    }
+
+    /// The variable `sym`, as an `inherit` names it: `__curPos` is no
+    /// keyword there.
+    fn lookup_ir(&mut self, sym: Sym, pos: Pos) -> CResult<IrRef> {
         let mut withs: Vec<u32> = Vec::new();
         let mut outermost_with = None;
         let mut depth = 0;
@@ -401,8 +407,11 @@ impl<'a> Compiler<'a> {
             }
             Expr::Attrs { rec, binds } => {
                 let merged = self.merge_binds(*rec, ast.binds(*binds), pos)?;
-                // `{ }` too is a value already
-                if merged.statics.is_empty() && merged.dynamics.is_empty() {
+                // `{ }` too is a value already; `{ inherit (e); }` still has names in `e`
+                if merged.statics.is_empty()
+                    && merged.dynamics.is_empty()
+                    && merged.from_exprs.is_empty()
+                {
                     let word = self.arena.mk_attrs_sorted(&[]);
                     return Ok(self.alloc(Ir::Const(word)));
                 }
@@ -937,7 +946,7 @@ impl<'a> Compiler<'a> {
                     let a = self.lower_attrs(*n)?;
                     (self.alloc(Ir::Attrs(a)), BindScope::Own)
                 }
-                Def::Inherit => (self.var_ir(sym, bpos)?, BindScope::Own),
+                Def::Inherit => (self.lookup_ir(sym, bpos)?, BindScope::Own),
                 Def::InheritFrom(fi) => {
                     let subject = self.alloc(Ir::Local {
                         depth: 0,
@@ -1040,7 +1049,7 @@ impl<'a> Compiler<'a> {
         for (i, (sym, def, bpos)) in statics.iter().enumerate() {
             names.insert(*sym, at + i as u32);
             if let Def::Inherit = def {
-                outer_vals.push(self.var_ir(*sym, *bpos)?);
+                outer_vals.push(self.lookup_ir(*sym, *bpos)?);
             }
         }
         let mut outer_vals = outer_vals.into_iter();
