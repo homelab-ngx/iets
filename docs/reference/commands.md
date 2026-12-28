@@ -27,6 +27,7 @@ iets COMMAND [ARGS...]
 | `diff` | print what differs between two derivations |
 | `flake` | prefetch or lock a flake, or inspect or archive a locked local flake as JSON |
 | `prefetch` | print the hash of a URL or of a fixed-output derivation |
+| `store` | print what built a store path, or the closure of one |
 | `eval-jobs` | print a jobset's derivations as JSON lines |
 | `print-dev-env` | print the bash of a flake's devShell |
 | `lint` | print the lint registry and the levels a run would use |
@@ -755,6 +756,56 @@ builds the tree with git's rules, which is what `fetchTarball` hashes
 (`docs/explanation/flakes-and-sources.md`).
 
 `iets plumbing fetch` is the same operation, and always prints the object.
+
+## `store`
+
+```
+iets store query --deriver PATH...
+iets store query --requisites [--include-outputs] PATH...
+```
+
+Ask a store what it recorded about paths it holds. Nothing is evaluated or
+built. These are `nix-store --query --deriver` and
+`nix-store --query --requisites`.
+
+| Flag | Effect |
+|:---|:---|
+| `--deriver` | print the derivation that built each `PATH` |
+| `--requisites` | print each `PATH` and everything it refers to, directly or not |
+| `--include-outputs` | with `--requisites`: also each output in the store of a derivation in the answer, and everything that output refers to |
+| `--builder URL` | the store to ask: `daemon`, `unix:///path` or `ssh-ng://[user@]host` (default: `daemon`, not the `builder` setting) |
+| `--log-format F` | as for `iets eval` |
+
+An output does not refer to the tools that built it, but its derivation
+does. So these two print a system and the tools of its build that are in
+the store:
+
+```sh
+drv=$(iets store query --deriver /nix/store/…-system)
+iets store query --requisites --include-outputs "$drv"
+```
+
+`iets build --json` already names the `drv` of each thing it builds, so
+after a build you do not need `--deriver`.
+
+`PATH` is `/nix/store/HASH-NAME` itself, as for `iets diff --closure`:
+resolve a `result` link with `readlink -f` first.
+
+- stdout: one store path per line. `--deriver` prints one line for each
+  `PATH`, in order. `--requisites` prints one set for all of them, without
+  duplicates and sorted.
+- The deriver is what the store recorded when it got the path. For a
+  substituted path that is what the binary cache says, and the `.drv` is
+  often not in your store.
+- `--include-outputs` leaves out an output that is not in the store, with no
+  error: the tools of a substituted path were often never fetched.
+- Nothing printed is kept from the garbage collector after the command ends.
+- Exit: 0, 2 on a usage error, 1 when a `PATH` is not in the store or has no
+  deriver, or when the store cannot be asked. stdout is then empty.
+
+`nix-store --query` differs from this: it prints `unknown-deriver` and exits
+0 for a path without a deriver, it follows links into the store, and it
+sorts a closure so that a path comes after what it refers to.
 
 ## `eval-jobs`
 

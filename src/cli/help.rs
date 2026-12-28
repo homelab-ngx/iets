@@ -1,7 +1,7 @@
 //! `iets --help`, `iets COMMAND --help`, `--version`, and the one way a
 //! native command reports a bad command line.
 
-use crate::cli::{classic, docs, flake, plumbing, prefetch, render};
+use crate::cli::{classic, docs, flake, plumbing, prefetch, render, store};
 use crate::log;
 use crate::session::{Session, exit};
 
@@ -20,6 +20,7 @@ commands:
   print-dev-env  print the environment of a flake's devShell, for direnv
   flake          prefetch, lock, inspect or archive a flake
   prefetch       print the hash of a URL or of a fixed-output derivation
+  store          print what built a store path, or the closure of one
   lint           list the lints and the levels a run would use
   parse          parse Nix files and print or check the syntax tree
   cache          sweep old cache entries, or dump a cache entry's read set
@@ -277,7 +278,7 @@ prints one 'CANDIDATE<TAB>DESCRIPTION' per line and then ':N', where N
 says what the shell adds: 0 files too, 4 nothing.
 ";
 
-pub const COMMANDS: &str = "eval build run search diff eval-jobs print-dev-env flake prefetch plumbing lint parse \
+pub const COMMANDS: &str = "eval build run search diff eval-jobs print-dev-env flake prefetch store plumbing lint parse \
      cache completion";
 
 /// The native command being parsed, "iets" before the command word; unset
@@ -302,6 +303,7 @@ fn parts(cmd: Option<&str>) -> Option<[&'static str; 2]> {
         "print-dev-env" => [PRINT_DEV_ENV, ""],
         "flake" => [flake::HELP, ""],
         "prefetch" => [prefetch::HELP, INPUT],
+        "store" => [store::HELP, ""],
         "plumbing" => [plumbing::HELP, INPUT],
         "lint" => [LINT, ""],
         "parse" => [PARSE, ""],

@@ -14,6 +14,7 @@ pub mod render;
 pub mod run;
 pub mod search;
 pub mod shell;
+pub mod store;
 
 #[cfg(test)]
 mod concurrent_eval;

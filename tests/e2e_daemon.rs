@@ -555,6 +555,83 @@ in {
     assert_eq!((o.status.code(), stdout(&o).as_str()), (Some(2), ""));
 }
 
+/// `iets store query` gives the answers of `nix-store --query`, and with
+/// `--include-outputs` the build tools an output does not refer to.
+#[test]
+fn a_store_query_answers_as_nix_store() {
+    let s = store!();
+    let file = s.write(
+        "sq/default.nix",
+        r#"let
+  mk = name: script: derivation {
+    inherit name;
+    system = "@SYSTEM@";
+    builder = "@SHELL@";
+    outputs = [ "out" "doc" ];
+    args = [ "-c" "echo @NONCE@ > $doc; ${script}" ];
+  };
+in rec {
+  lib = mk "lib" "echo lib > $out";
+  tool = mk "tool" "echo tool > $out";
+  top = mk "top" "read t < ${tool}; echo ${lib} > $out";
+}
+"#,
+    );
+    let file = file.to_str().unwrap();
+    let query = |args: &[&str]| {
+        let o = s.iets().args(["store", "query"]).args(args).output();
+        let o = o.unwrap();
+        (o.status.code(), stdout(&o), stderr(&o))
+    };
+    // nix-store prints the same paths in another order
+    let same = |args: &[&str]| {
+        let (rc, out, err) = query(args);
+        assert_eq!(rc, Some(0), "{args:?}: {err}");
+        let nix = s.nix_store(&[&["--query"], args].concat());
+        let mut want: Vec<&str> = nix.lines().collect();
+        want.sort_unstable();
+        assert_eq!(out.lines().collect::<Vec<_>>(), want, "{args:?}");
+        out
+    };
+    let has = |out: &str, name: &str| out.lines().any(|l| l.ends_with(name));
+
+    // the outputs that are in the store, and no others
+    let drv = stdout(&ok(s.nix("nix-instantiate").args([file, "-A", "top"])));
+    let all = ["--requisites", "--include-outputs", drv.as_str()];
+    let out = same(&all);
+    assert!(has(&out, "-tool.drv") && !has(&out, "-tool"), "{out}");
+    build(&s, &["-A", "tool", file]);
+    let out = same(&all);
+    assert!(has(&out, "-tool-doc") && !has(&out, "-lib"), "{out}");
+
+    let built = stdout(&build(&s, &["-A", "top", file]));
+    let top = built.lines().find(|l| l.ends_with("-top")).unwrap();
+    assert_eq!(same(&["--deriver", top]).trim_end(), drv);
+    let out = same(&all);
+    for name in ["-top", "-top-doc", "-tool", "-lib", "-lib.drv"] {
+        assert!(has(&out, name), "{name}: {out}");
+    }
+    let out = same(&["--requisites", &drv]);
+    assert!(has(&out, "-tool.drv") && !has(&out, "-tool"), "{out}");
+    let out = same(&["--requisites", top]);
+    assert!(has(&out, "-lib") && !has(&out, "-tool"), "{out}");
+    same(&["--requisites", "--include-outputs", top, &drv]);
+
+    // one failure is no answer at all
+    let source = s.nix_store(&["--add", file]);
+    let missing = s.store_dir().join(format!("{}-gone", "0".repeat(32)));
+    let missing = missing.to_str().unwrap();
+    for (args, want) in [
+        (["--deriver", top, &source], "the store has no deriver for"),
+        (["--deriver", top, missing], "is not in the store"),
+        (["--requisites", top, missing], "is not in the store"),
+    ] {
+        let (rc, out, err) = query(&args);
+        assert_eq!((rc, out.as_str()), (Some(1), ""), "{args:?}");
+        assert!(err.contains(want), "{args:?}: {err}");
+    }
+}
+
 /// `--cores`, `-j` and `--option` reach the daemon in `SetOptions`, as Nix's
 /// client sends them: the build sees the cores as `NIX_BUILD_CORES`.
 #[test]
