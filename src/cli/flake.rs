@@ -29,7 +29,7 @@ pub fn main(argv: &[String]) -> i32 {
     prefetch::flake(argv)
 }
 
-fn inspect(argv: &[String]) -> i32 {
+pub(crate) fn inspect(argv: &[String]) -> i32 {
     let archive = match argv.first().map(String::as_str) {
         Some("metadata") => false,
         Some("archive") => true,
@@ -37,15 +37,36 @@ fn inspect(argv: &[String]) -> i32 {
     };
     let mut args = EvalArgs::new();
     let mut reference = None;
+    let mut options = true;
     for s in &argv[1..] {
-        match s.as_str() {
-            "--json" => args.json = true,
-            "--impure" => args.pure = Some(false),
-            "--no-write-lock-file" => {}
-            "--help" | "-h" => help::help(Some("flake")),
-            s if s.starts_with('-') => help::unknown_flag(s),
-            s if reference.is_none() => reference = Some(s),
-            _ => help::arg_error("expected a single flake reference"),
+        if options && s == "--" {
+            options = false;
+            continue;
+        }
+        if options
+            && match s.as_str() {
+                "--json" => {
+                    args.json = true;
+                    true
+                }
+                "--impure" => {
+                    args.pure = Some(false);
+                    true
+                }
+                "--no-write-lock-file" => true,
+                "--help" | "-h" => help::help(Some("flake")),
+                _ => false,
+            }
+        {
+            continue;
+        }
+        if options && s.starts_with('-') {
+            help::unknown_flag(s)
+        }
+        if reference.is_none() {
+            reference = Some(s.as_str())
+        } else {
+            help::arg_error("expected a single flake reference")
         }
     }
     if !args.json {
@@ -95,7 +116,7 @@ mod tests {
         .unwrap();
         let inspect = |op| {
             run(
-                &["flake", op, "--json", path.to_str().unwrap()],
+                &["flake", op, "--json", "--", path.to_str().unwrap()],
                 &Host::default(),
             )
         };
@@ -116,5 +137,21 @@ mod tests {
         assert_eq!(r.rc, 0, "{}", r.stderr);
         let got: Value = serde_json::from_str(&r.stdout).unwrap();
         assert_eq!(got["locks"], lock);
+        let r = run(
+            &[
+                "--extra-experimental-features",
+                "nix-command flakes",
+                "flake",
+                "metadata",
+                "--json",
+                "--no-write-lock-file",
+                "--",
+                path.to_str().unwrap(),
+            ],
+            &Host::default(),
+        );
+        assert_eq!(r.rc, 0, "{}", r.stderr);
+        let global: Value = serde_json::from_str(&r.stdout).unwrap();
+        assert_eq!(global, got);
     }
 }
