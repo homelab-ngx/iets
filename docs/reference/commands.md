@@ -25,6 +25,7 @@ iets COMMAND [ARGS...]
 | `run` | build an app or a package and run its program |
 | `search` | print the packages that match every regular expression |
 | `diff` | print what differs between two derivations |
+| `flake` | prefetch a source or write a local flake’s lock file |
 | `prefetch` | print the hash of a URL or of a fixed-output derivation |
 | `eval-jobs` | print a jobset's derivations as JSON lines |
 | `print-dev-env` | print the bash of a flake's devShell |
@@ -580,6 +581,31 @@ changed hello 2.12 -> 2.12.1
 `--closure --json` prints `{a, b, equal, packages}`. Each entry of
 `packages` is `{change, name, a, b}`: `change` is `added`, `removed` or
 `changed`, and `a` and `b` are the versions of that name on each side.
+
+## `flake`
+
+```sh
+iets flake prefetch --json --refresh github:ipetkov/crane/master
+iets flake lock .
+```
+
+`prefetch` prints the source's NAR hash. With `--json` it prints `hash`,
+`storePath`, `original` and `locked`. The path is the content address.
+Remote trees go into the iets input store and local copies are virtual.
+Both commands default to `.`. They accept GitHub, GitLab, Git, path and
+archive sources. `--refresh` bypasses the time limit on cached branch
+lookups. Immutable trees can still come from the cache.
+
+For these commands, `GH_TOKEN` or `GITHUB_TOKEN` supplies the default
+github.com token, and `GITLAB_TOKEN` or `GL_TOKEN` the gitlab.com personal
+access token. Explicit `access-tokens` in nix.conf or `NIX_CONFIG` win.
+Use the normal Git credential helpers or SSH agent for Git transports.
+
+`lock` takes a local flake and writes a version 7 `flake.lock`, retaining
+pins for unchanged inputs. It follows nested declarations, overrides and
+`follows`. A new registry input needs an explicit URL. Local sources and
+the lock file must belong to the current user on Unix. In Git, add a new
+lock file to the index so evaluations of the working tree can see it.
 
 ## `prefetch`
 

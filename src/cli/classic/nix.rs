@@ -98,6 +98,7 @@ pub fn main(argv: &[String]) -> i32 {
             rest.remove(k);
             drvshow::main(argv, &rest)
         }
+        "flake" if k == 0 && cli::prefetch::supports(&rest) => cli::prefetch::flake(&rest),
         "flake" if rest.get(k).is_some_and(|s| s == "prefetch-inputs") => {
             rest.remove(k);
             prefetch_inputs_main(argv, &rest)

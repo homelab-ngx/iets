@@ -191,3 +191,105 @@ fn errors() {
     ];
     assert_eq!(codes, [2, 2, 2, 1]);
 }
+
+#[test]
+fn flake_prefetch_and_lock() {
+    let s = store!();
+    let (archive, _) = tarball(&s);
+    let dep = s.dir().join("dep");
+    s.write("dep/flake.nix", "{ outputs = { self }: { value = 42; }; }");
+    e2e::git(&dep, &["init", "-q", "-b", "main"]);
+    e2e::git(&dep, &["add", "."]);
+    e2e::git(&dep, &["commit", "-qm", "first"]);
+    let git = format!("git+file://{}?ref=main", dep.display());
+    for r in ["path:./src", "./dep", &git, &archive] {
+        let args = ["flake", "prefetch", "--json", "--refresh", r];
+        let ours = json(s.iets().args(args));
+        let nix = json(s.nix("nix").args(args));
+        for key in ["original", "hash", "storePath"] {
+            assert_eq!(ours[key], nix[key], "{r} {key}");
+        }
+        assert_eq!(ours["locked"]["narHash"], ours["hash"]);
+        for (k, v) in nix["locked"].as_object().unwrap() {
+            assert_eq!(ours["locked"][k], *v, "{r} {k}");
+        }
+    }
+
+    s.write(
+        "root/sub/flake.nix",
+        r#"{ inputs.lib.url = "github:unused/lib";
+        outputs = { self, lib }: { inherit (lib) value; }; }"#,
+    );
+    s.write(
+        "root/flake.nix",
+        &format!(
+            r#"{{
+        inputs.dep.url = "{git}";
+        inputs.tar = {{ url = "{archive}"; flake = false; }};
+        inputs.sub.url = "path:./sub";
+        inputs.sub.inputs.lib.follows = "dep";
+        outputs = {{ self, sub, ... }}: {{ inherit (sub) value; }};
+    }}"#
+        ),
+    );
+    let path = s.dir().join("root/flake.lock");
+    ok(s.iets().args(["flake", "lock", "./root"]));
+    let bytes = fs::read(&path).unwrap();
+    let lock: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(lock["version"], 7);
+    assert_eq!(lock["nodes"]["sub"]["parent"], serde_json::json!([]));
+    assert_eq!(
+        lock["nodes"]["sub"]["inputs"]["lib"],
+        serde_json::json!(["dep"])
+    );
+    assert_eq!(lock["nodes"]["tar"]["flake"], false);
+    assert_eq!(
+        stdout(&ok(s.nix("nix").args([
+            "eval",
+            "--no-update-lock-file",
+            "./root#value"
+        ]))),
+        "42"
+    );
+    s.write("dep/extra", "next");
+    e2e::git(&dep, &["add", "."]);
+    e2e::git(&dep, &["commit", "-qm", "second"]);
+    ok(s.iets()
+        .args(["nix", "flake", "lock", "./root"])
+        .env("IETS_NIX_FALLBACK", "never"));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    s.write(
+        "root/flake.nix",
+        r#"{ inputs.x.follows = "missing"; outputs = _: {}; }"#,
+    );
+    assert_ne!(code(s.iets().args(["flake", "lock", "./root"])), 0);
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn flake_prefetch_asks_the_forge_without_disclosing_credentials() {
+    let bin = iets_e2e::hermetic::bin();
+    for (r, endpoint) in [
+        (
+            "github:owner/repo/main",
+            "api.github.com/repos/owner/repo/commits/main",
+        ),
+        (
+            "gitlab:owner/repo",
+            "gitlab.com/api/v4/projects/owner%2Frepo/repository/commits?ref_name=HEAD",
+        ),
+    ] {
+        let out = bin
+            .cmd()
+            .args(["flake", "prefetch", "--json", "--refresh", r])
+            .env("IETS_OFFLINE", "1")
+            .env("GH_TOKEN", "dummy-secret")
+            .env("GITLAB_TOKEN", "dummy-secret")
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(stderr(&out).contains(endpoint), "{}", stderr(&out));
+        assert!(!stderr(&out).contains("dummy-secret"));
+        assert!(out.stdout.is_empty());
+    }
+}

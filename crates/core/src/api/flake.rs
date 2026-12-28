@@ -15,7 +15,7 @@ pub use crate::flake::flakeref::has_scheme;
 pub use crate::source::Tree;
 
 #[doc(inline)]
-pub use crate::flake::{is_flake_ref, parse_attr_path, select};
+pub use crate::flake::{is_flake_ref, parse_attr_path, prefetch, select, write_lock};
 
 /// The flake's outputs, with the reference's attribute path selected from
 /// them. The lock is read, the inputs are fetched and `call-flake.nix` runs.

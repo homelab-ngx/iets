@@ -38,7 +38,8 @@ pub(crate) use remote::{
     valid_in_store,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum AttrVal {
     Str(String),
     Bool(bool),

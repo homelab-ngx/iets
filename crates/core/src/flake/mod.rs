@@ -3,10 +3,12 @@
 //! Nix 2.36.0's `call-flake.nix` (embedded verbatim) with `fetchTree` for
 //! the locked inputs and the root tree copied like Nix copies it. Only a
 //! complete `flake.lock` is accepted, or none for a flake without inputs;
-//! nothing is locked or looked up in a registry. See
+//! only the explicit lock command writes a lock. See
 //! docs/reference/flakes.md.
 
 pub mod flakeref;
+mod resolve;
+pub use resolve::{prefetch, write_lock};
 
 use std::path::{Component, Path, PathBuf};
 use std::{io, mem};
@@ -935,49 +937,7 @@ fn check_inputs(
             format!("{path}/{name}")
         };
         let decl = ev.force_attrs(a.cell.get(), pos, "while evaluating a flake input")?;
-        // flake.cc:parseFlakeInput reads an attribute without evaluating it
-        for d in decl.iter() {
-            if d.cell.get().is_thunk() && ev.interner.name(d.sym) != b"inputs" {
-                bail!(
-                    ErrorKind::Eval,
-                    d.pos,
-                    "expected a string or a path but got a thunk"
-                );
-            }
-        }
-        let mut get = |k: &[u8]| decl.get(ev.sym(k)).map(|x| x.cell.get());
-        let (url, follows, sub) = (get(b"url"), get(b"follows"), get(b"inputs"));
-        let typed = get(b"type").is_some();
-        let is_ref = url.is_some() || typed;
-        let want = match (follows, url) {
-            (Some(_), _) if is_ref => {
-                let m = format!(
-                    "flake input '{at}' has both a flake reference and a follows attribute"
-                );
-                return Err(EvalError::boxed(ErrorKind::Eval, m, pos));
-            }
-            (Some(f), _) => {
-                let f = ev.force_string_no_ctx(f, pos, "while evaluating a follows attribute")?;
-                let f = String::from_utf8_lossy(f);
-                Declared::Follows(
-                    f.split('/')
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                        .collect(),
-                )
-            }
-            (None, _) if typed => declared_attrs(ev, decl)?,
-            (None, Some(u)) => {
-                let require_tree = match get(b"flake") {
-                    Some(flag) => {
-                        ev.force_bool(flag, pos, "while evaluating the 'flake' input attribute")?
-                    }
-                    None => true,
-                };
-                declared_ref(ev, u, require_tree)?
-            }
-            (None, None) => Declared::Unknown,
-        };
+        let (want, sub) = input_decl(ev, decl, &at, pos)?;
         if let Some(why) = lock.disagrees(node, &name, &want) {
             let m = format!("{LOCK_ERROR} (input '{at}' {why}, not in flake.lock)");
             return Err(EvalError::boxed(ErrorKind::Unsupported, m, pos));
@@ -990,6 +950,57 @@ fn check_inputs(
         }
     }
     Ok(())
+}
+
+fn input_decl(
+    ev: &mut Evaluator,
+    decl: &'static AttrsObj,
+    at: &str,
+    pos: Pos,
+) -> EvalResult<(Declared, Option<Word>)> {
+    // flake.cc:parseFlakeInput reads an attribute without evaluating it
+    for d in decl.iter() {
+        if d.cell.get().is_thunk() && ev.interner.name(d.sym) != b"inputs" {
+            bail!(
+                ErrorKind::Eval,
+                d.pos,
+                "expected a string or a path but got a thunk"
+            );
+        }
+    }
+    let mut get = |k: &[u8]| decl.get(ev.sym(k)).map(|x| x.cell.get());
+    let (url, follows, sub) = (get(b"url"), get(b"follows"), get(b"inputs"));
+    let typed = get(b"type").is_some();
+    let is_ref = url.is_some() || typed;
+    let want = match (follows, url) {
+        (Some(_), _) if is_ref => {
+            let m =
+                format!("flake input '{at}' has both a flake reference and a follows attribute");
+            return Err(EvalError::boxed(ErrorKind::Eval, m, pos));
+        }
+        (Some(f), _) => {
+            let f = ev.force_string_no_ctx(f, pos, "while evaluating a follows attribute")?;
+            let f = String::from_utf8_lossy(f);
+            Declared::Follows(
+                f.split('/')
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+            )
+        }
+        (None, _) if typed => declared_attrs(ev, decl)?,
+        (None, Some(u)) => {
+            let require_tree = match get(b"flake") {
+                Some(flag) => {
+                    ev.force_bool(flag, pos, "while evaluating the 'flake' input attribute")?
+                }
+                None => true,
+            };
+            declared_ref(ev, u, require_tree)?
+        }
+        (None, None) => Declared::Unknown,
+    };
+    Ok((want, sub))
 }
 
 /// flake.cc:parseFlakeInput with a `type`: every attribute is one of the

@@ -18,6 +18,7 @@ commands:
   diff           print what differs between two derivations
   eval-jobs      print a jobset's derivations as JSON lines (nix-eval-jobs)
   print-dev-env  print the environment of a flake's devShell, for direnv
+  flake          prefetch a source or lock the inputs of a local flake
   prefetch       print the hash of a URL or of a fixed-output derivation
   lint           list the lints and the levels a run would use
   parse          parse Nix files and print or check the syntax tree
@@ -272,7 +273,7 @@ prints one 'CANDIDATE<TAB>DESCRIPTION' per line and then ':N', where N
 says what the shell adds: 0 files too, 4 nothing.
 ";
 
-pub const COMMANDS: &str = "eval build run search diff eval-jobs print-dev-env prefetch plumbing lint parse \
+pub const COMMANDS: &str = "eval build run search diff eval-jobs print-dev-env flake prefetch plumbing lint parse \
      cache completion";
 
 /// The native command being parsed, "iets" before the command word; unset
@@ -295,6 +296,7 @@ fn parts(cmd: Option<&str>) -> Option<[&'static str; 2]> {
         "diff" => [DIFF, ""],
         "eval-jobs" => [EVAL_JOBS, ""],
         "print-dev-env" => [PRINT_DEV_ENV, ""],
+        "flake" => [prefetch::FLAKE_HELP, ""],
         "prefetch" => [prefetch::HELP, INPUT],
         "plumbing" => [plumbing::HELP, INPUT],
         "lint" => [LINT, ""],
