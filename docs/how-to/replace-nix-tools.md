@@ -8,7 +8,7 @@ of that in one binary. Here is what to type instead of each.
 |---|---|
 | `nix search` | `iets search` |
 | `nix-diff` | `iets diff` |
-| `nvd` | `iets diff --closure` |
+| `nvd`, `nix store diff-closures` | `iets diff --closure` |
 | `nurl`, `nix-prefetch`, `nix-prefetch-url` | `iets prefetch` |
 | `nix-fast-build` | `iets build .#checks` |
 | `nix-eval-jobs` | `iets eval-jobs` |
@@ -132,7 +132,7 @@ iets diff --json -A a -A b demo.nix
  "equal":false}
 ```
 
-## Replace `nvd`
+## Replace `nvd` and `nix store diff-closures`
 
 `nvd` tells you which packages and versions changed. `--closure` does the
 same for the output closures:
@@ -156,6 +156,17 @@ changed hello 2.12 -> 2.12.1
 Both outputs must be in the store, because iets asks the daemon about them.
 If one is missing, iets stops and names the path, as it does with `demo.nix`
 until you build both attributes. `--builder URL` picks the store to read.
+
+`--closure` also takes the output paths themselves, so you can compare two
+systems without their derivations:
+
+```sh
+iets diff --closure --json "$(readlink -f /run/booted-system)" "$(readlink -f /run/current-system)"
+```
+
+`docs/reference/commands.md` has the JSON and the differences from
+`nix store diff-closures`. One matters in a script: iets exits 1 when the
+closures differ.
 
 ## Replace `nurl`, `nix-prefetch` and `nix-prefetch-url`
 

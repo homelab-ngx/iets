@@ -23,10 +23,11 @@ struct Opts {
     builder: Option<String>,
 }
 
-/// One of the two things being compared: a `.drv` in the store, or an
-/// evaluation that must give exactly one derivation.
+/// One of the two things being compared: a path in the store (a `.drv`, or
+/// with `--closure` also an output), or an evaluation that must give exactly
+/// one derivation.
 enum Side {
-    Drv(StorePath),
+    Path(StorePath),
     Eval(Box<EvalArgs>),
 }
 
@@ -82,11 +83,11 @@ fn parse(argv: &[String]) -> (Opts, Vec<Side>) {
         }
     });
     let _ = config::Config::load_native(&f.overrides);
-    // one side: the positional `p` (a .drv in the store, a flake reference
+    // one side: the positional `p` (a path in the store, a flake reference
     // or a file), or `-E EXPR`, with the attribute `attr` selected
     let side = |p: Option<&String>, attr: Option<String>| match (p, &expr) {
         (Some(p), _) if p.ends_with(".drv") => match StorePath::from_base_name(base_name(p)) {
-            Ok(sp) if sp.is_derivation() => Side::Drv(sp),
+            Ok(sp) if sp.is_derivation() => Side::Path(sp),
             Ok(sp) => arg_error(format!("'{sp}' is not a derivation path")),
             Err(e) => arg_error(e.0),
         },
@@ -111,7 +112,12 @@ fn parse(argv: &[String]) -> (Opts, Vec<Side>) {
         (2, 0..=1) => (f.attrs.iter())
             .map(|at| side(pos.first(), Some(at.clone())))
             .collect(),
-        (0, 2) => vec![side(Some(&pos[0]), None), side(Some(&pos[1]), None)],
+        (0, 2) => (pos.iter())
+            .map(|p| match StorePath::parse(p.trim_end_matches('/')) {
+                Ok(sp) if o.closure && expr.is_none() => Side::Path(sp),
+                _ => side(Some(p), None),
+            })
+            .collect(),
         _ => {
             arg_error("give two derivations (A B), or one expression, file or flake with -A X -A Y")
         }
@@ -143,13 +149,13 @@ fn resolve(sides: Vec<Side>) -> result::Result<(Aterms, Vec<StorePath>), i32> {
     // are the run's
     let first = sides.iter().find_map(|s| match s {
         Side::Eval(a) => Some(Run::new(a)),
-        Side::Drv(_) => None,
+        Side::Path(_) => None,
     });
     let Some(run) = first else {
         let paths = sides
             .into_iter()
             .map(|s| match s {
-                Side::Drv(p) => p,
+                Side::Path(p) => p,
                 Side::Eval(_) => unreachable!("no evaluated side"),
             })
             .collect();
@@ -159,7 +165,7 @@ fn resolve(sides: Vec<Side>) -> result::Result<(Aterms, Vec<StorePath>), i32> {
         let mut roots = Vec::new();
         for s in sides {
             let a = match s {
-                Side::Drv(p) => {
+                Side::Path(p) => {
                     roots.push(p);
                     continue;
                 }
@@ -186,8 +192,8 @@ fn resolve(sides: Vec<Side>) -> result::Result<(Aterms, Vec<StorePath>), i32> {
     })
 }
 
-/// `--closure`: the output closures compared by package name and version,
-/// as nvd does. The daemon answers what each path refers to.
+/// `--closure`: the closures compared by package name and version, as nvd
+/// does. The daemon answers what each path refers to.
 fn closure_diff(o: &Opts, load: &mut DrvLoader<'_>, a: &StorePath, b: &StorePath) -> Result<i32> {
     // the closure is read where the outputs are, so this is the local daemon
     // and not the `builder` setting
@@ -204,21 +210,24 @@ fn closure_diff(o: &Opts, load: &mut DrvLoader<'_>, a: &StorePath, b: &StorePath
     Ok(i32::from(!c.is_empty()))
 }
 
-/// The versions of each package name in the closure of every output of the
-/// derivation `p`.
+/// The versions of each package name in the closure of `p`, or of every
+/// output of `p` when it is a derivation.
 fn closure(
     conn: &mut Connection,
     load: &mut DrvLoader<'_>,
     p: &StorePath,
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
-    let drv = load(p)?;
-    let outs = (drv.outputs.iter()).map(|(name, out)| out.path(&drv.name, name));
-    let mut todo: Vec<String> = outs
-        .collect::<result::Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .map(|sp| sp.to_string())
-        .collect();
+    let mut todo: Vec<String> = if p.is_derivation() {
+        let drv = load(p)?;
+        let outs = (drv.outputs.iter()).map(|(name, out)| out.path(&drv.name, name));
+        outs.collect::<result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .map(|sp| sp.to_string())
+            .collect()
+    } else {
+        vec![p.to_string()]
+    };
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut by_name: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     while let Some(path) = todo.pop() {
@@ -227,6 +236,10 @@ fn closure(
         }
         let Some(info) = conn.query_path_info(&path, &mut |_| {})? else {
             let e = Error::Store(format!("'{path}' is not in the store"));
+            // nothing says what makes an output given by its path
+            if !p.is_derivation() {
+                return Err(e);
+            }
             return Err(Error::Hint(
                 e.into(),
                 format!("build it first: iets build {p}"),

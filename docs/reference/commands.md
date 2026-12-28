@@ -474,9 +474,9 @@ evaluation made is read from memory. Any other derivation is read from
 
 The first form takes two installables. Each is a `.drv` store path, a local
 flake reference (`.#hello`) or a Nix file, and each must evaluate to exactly
-one derivation. The second form evaluates one
-expression, file or flake twice, and takes a different attribute each
-time.
+one derivation. With `--closure` it can also be an output store path. The
+second form evaluates one expression, file or flake twice, and takes a
+different attribute each time.
 
 | Flag | Effect |
 |:---|:---|
@@ -585,6 +585,14 @@ digit, as Nix's `parseDrvName` splits it. The outputs must be in the store.
 If the daemon does not have one, the error names the `iets build` command
 that makes it.
 
+With `--closure`, A and B can also be output store paths, such as two NixOS
+systems. The side is then the closure of that one path, and no derivation is
+needed. One side can be an output and the other a derivation. A path has to
+be `/nix/store/HASH-NAME` itself: resolve a profile link or a `result` link
+with `readlink -f` first. Such a path is never evaluated, even when it is a
+Nix file or a directory with a `flake.nix` or `default.nix`. To evaluate a
+flake there, write `path:/nix/store/HASH-NAME` or add an `#ATTR`.
+
 ```
 $ iets diff --closure ./a.drv ./b.drv
 removed libfoo 1.2
@@ -592,9 +600,36 @@ added   libbar 0.9
 changed hello 2.12 -> 2.12.1
 ```
 
-`--closure --json` prints `{a, b, equal, packages}`. Each entry of
-`packages` is `{change, name, a, b}`: `change` is `added`, `removed` or
-`changed`, and `a` and `b` are the versions of that name on each side.
+`--closure --json` prints one object, the same for both kinds of input:
+
+| Key | Value |
+| --- | --- |
+| `a`, `b` | the two store paths compared: the `.drv` for a derivation, the output for an output path |
+| `equal` | true when `packages` is empty |
+| `packages` | the package names whose versions differ, sorted by name |
+
+An entry of `packages` is `{change, name, a, b}`:
+
+| Key | Value |
+| --- | --- |
+| `change` | `added`, `removed` or `changed` |
+| `name` | the package name |
+| `a`, `b` | every version of that name on each side, sorted as strings, the ones both sides have too; `[]` is a side without the package, and `""` is a store path with no version |
+
+```json
+{"a":"/nix/store/0c1x…-system","b":"/nix/store/9k2d…-system","equal":false,
+ "packages":[{"change":"changed","name":"hello","a":["2.12"],"b":["2.12.1"]},
+             {"change":"added","name":"libbar","a":[],"b":["0.9"]}]}
+```
+
+`nix store diff-closures` differs from this:
+
+- it exits 0 when the closures differ, where iets exits 1;
+- it follows links into the store;
+- it prints size changes;
+- it leaves out the versions both sides have;
+- it takes a last word such as `-man` for an output name and drops it, where
+  iets keeps the version `5.2-man`.
 
 ## `flake`
 
