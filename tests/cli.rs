@@ -693,6 +693,37 @@ fn eval_prints_every_attr(bin: Iets) {
     assert_eq!(o.stdout, "1\n".as_bytes());
 }
 
+/// `--apply` gets each selected value, and the output flags act on its result.
+#[rstest]
+#[case::printed(&["-A", "a", "--apply", "x: x + 1"], "2\n")]
+#[case::every_attr(&["-A", "a", "-A", "b", "--apply", "x: x * 10"], "10\n20\n")]
+#[case::json(&["--json", "--apply", "s: { inherit (s) b a; }"], "{\"a\":1,\"b\":2}\n")]
+#[case::raw(&["--raw", "--apply", "s: toString s.b"], "2")]
+#[case::strict(&["--strict", "--apply", "s: [ (s.a + s.b) ]"], "[ 3 ]\n")]
+#[case::builtin(&["--json", "--apply", "builtins.attrNames"], "[\"a\",\"b\",\"c\"]\n")]
+#[case::last_wins(&["--apply", "s: s.a", "--apply", "s: s.b"], "2\n")]
+#[case::called_with_args(&["--arg", "x", "5", "-A", "c", "--apply", "y: y + 1"], "6\n")]
+fn eval_applies_a_function(bin: Iets, #[case] args: &[&str], #[case] want: &str) {
+    let e = r#"{ a = 1; b = 2; c = { x ? throw "never forced" }: x; }"#;
+    let o = run(&bin, &[&["eval", "-E", e], args].concat());
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert_eq!(o.stdout, want.as_bytes());
+}
+
+#[rstest]
+#[case::not_a_function(&["eval", "-E", "1", "--apply", "2"], 1, "not a function")]
+#[case::the_value_comes_first(
+    &["eval", "-E", "throw \"value\"", "--apply", "throw \"function\""], 1, "error: value"
+)]
+#[case::no_expression(&["eval", "-E", "1", "--apply"], 2, "--apply needs a value")]
+#[case::another_command(&["build", "-E", "1", "--apply", "x: x"], 2, "unknown flag '--apply'")]
+fn eval_apply_errors(bin: Iets, #[case] args: &[&str], #[case] code: i32, #[case] want: &str) {
+    let o = run(&bin, args);
+    assert_eq!(o.status.code(), Some(code), "{}", stderr(&o));
+    assert!(o.stdout.is_empty());
+    assert!(stderr(&o).contains(want), "{}", stderr(&o));
+}
+
 #[rstest]
 fn conditional_set_calls_use_the_actual_helper_and_keys(bin: Iets) {
     let src = r#"let

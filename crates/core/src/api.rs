@@ -57,6 +57,9 @@ pub struct EvalArgs {
     pub attr: Option<String>,
     /// Every `-A` in order; `attr` is the last. Only `iets eval` reads them all.
     pub attrs: Vec<String>,
+    /// `--apply EXPR`: print the result of this function on each selected
+    /// value. Only `iets eval` and classic `nix eval` read it.
+    pub apply: Option<String>,
     /// `--lint SELECTOR=LEVEL` in order; applied after `iets.toml` and
     /// `IETS_LINT` (docs/reference/lints.md).
     pub lints: Vec<(String, Level)>,
@@ -102,6 +105,7 @@ impl Default for EvalArgs {
             dump_drvs: None,
             attr: None,
             attrs: Vec::new(),
+            apply: None,
             lints: Vec::new(),
             lint_roots: Vec::new(),
             lint_scope: None,
@@ -321,13 +325,15 @@ pub fn evaluate_with(
 }
 
 /// Visit each selected value in order, applying explicit auto arguments to
-/// that value as in `nix-instantiate --eval`. The input and arguments are shared.
+/// that value as in `nix-instantiate --eval`, then `--apply` as in `nix eval`.
+/// The input, the arguments and the `--apply` function are shared.
 pub fn evaluate_each(
     ev: &mut Evaluator,
     a: &EvalArgs,
     mut each: impl FnMut(&mut Evaluator, Word) -> Result<(), Box<Error>>,
 ) -> Result<(), Box<Error>> {
     let (root, args) = input_and_args(ev, a, &mut Loaded::default())?;
+    let mut apply = None;
     let mut emit = |path: &str| {
         let v = installable::find_along_attr_path(ev, root, path, args)?;
         let v = if a.args.is_empty() {
@@ -335,6 +341,16 @@ pub fn evaluate_each(
         } else {
             ev.auto_call(v, args)?
         };
+        let Some(e) = &a.apply else {
+            return each(ev, v);
+        };
+        // eval.cc: the value is forced before the function is evaluated
+        let v = ev.force(v)?;
+        let f = match apply {
+            Some(f) => f,
+            None => *apply.insert(ev.eval_string(e, &cwd())?),
+        };
+        let v = ev.apply(f, &[v], Pos::NONE)?;
         each(ev, v)
     };
     if a.attrs.is_empty() {
@@ -633,6 +649,10 @@ fn cache_key(a: &EvalArgs, subcommand: &str, cfg: &EvalConfig, more: &[String]) 
         for attr in &a.attrs {
             k.field("attr", attr.as_bytes());
         }
+    }
+    if let Some(e) = &a.apply {
+        k.field("apply", e.as_bytes());
+        needs_cwd = needs_cwd || has_relative_path(e);
     }
     k.flag("strict", a.strict);
     k.flag("json", a.json);

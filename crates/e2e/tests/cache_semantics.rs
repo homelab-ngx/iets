@@ -1140,6 +1140,36 @@ fn search_uses_the_cache(work: Work) {
     assert!(stderr(&o).contains("--workers wants a number >= 1"));
 }
 
+#[rstest]
+#[case::native(&["eval", "--impure", "--timings", "-E", "1"])]
+#[case::classic(&["nix", "eval", "--impure", "--expr", "1"])]
+fn the_applied_function_is_in_the_key(work: Work, #[case] cmd: &[&str]) {
+    work.write("one/f.nix", "x: x + 1");
+    work.write("two/f.nix", "x: x + 2");
+    let eval = |dir: &str, apply: &[&str]| {
+        let mut c = work.iets();
+        c.current_dir(work.path(dir)).args(cmd).args(apply);
+        let r = run(c);
+        assert_eq!(r.rc, 0);
+        r
+    };
+    assert_eq!(eval("one", &[]).out, "1");
+    assert_eq!(eval("one", &["--apply", "x: x + 5"]).out, "6");
+    assert_eq!(eval("one", &["--apply", "x: x + 6"]).out, "7");
+    // a relative path in it is the working directory's
+    let f = ["--apply", "import ./f.nix"];
+    assert_eq!(eval("one", &f).out, "2");
+    assert_eq!(eval("two", &f).out, "3");
+    let hit = eval("one", &f);
+    assert_eq!(hit.out, "2");
+    if cmd[0] == "eval" {
+        assert!(hit.status.contains("cache: hit"), "{}", hit.status);
+    }
+    // and the file it reads is in the read set
+    work.write("one/f.nix", "x: x + 3");
+    assert_eq!(eval("one", &f).out, "4");
+}
+
 #[cfg(target_os = "linux")]
 #[rstest]
 fn eval_cache_retains_each_stdout_write(work: Work) {

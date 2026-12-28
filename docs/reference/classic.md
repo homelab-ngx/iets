@@ -193,8 +193,8 @@ come before or after the subcommand.
 
 #### `nix eval [INSTALLABLE]`
 
-Flags: `--json`, `--raw`, `--expr E`, `-f`/`--file FILE`, `--impure`,
-`--pure-eval`, `--no-pure-eval`, `-I`, `--arg`/`--argstr`, `--option`,
+Flags: `--json`, `--raw`, `--apply E`, `--expr E`, `-f`/`--file FILE`,
+`--impure`, `--pure-eval`, `--no-pure-eval`, `-I`, `--arg`/`--argstr`, `--option`,
 `--store`, `--show-trace`, `--experimental-features` and
 `--extra-experimental-features`, `--accept-flake-config`, `--flake-registry`,
 `-L`/`--print-build-logs`.
@@ -225,7 +225,9 @@ The output is `nix eval`'s, which is not the same as
   is reported, with exit code 1.
 
 `--json` forces everything and prints a derivation as its output path.
-`--raw` prints the string without quotes.
+`--raw` prints the string without quotes. `--apply E` calls the function `E`
+with the value, and the result is what gets printed. The value itself is
+forced first, but not what is inside it.
 
 An INSTALLABLE is `FLAKEREF[#ATTR]` on a locked local flake (`.`, `path:`,
 or a directory in a git repository; see
@@ -463,7 +465,7 @@ local, and any other flag.
 #### What `nix` falls back on
 
 - `--file -` to read the expression from stdin;
-- `nix eval --apply`, `--write-to`, or more than one installable;
+- `nix eval --write-to`, or more than one installable;
 - `nix build --rebuild`, `--dry-run` or `--json`;
 - `nix derivation show --stdin`;
 - a store path (`/nix/store/…`), a link to one (`./result`), or an
@@ -505,8 +507,8 @@ hit skips the evaluation and nothing else:
 
 The key is made of the subcommand, the installables (a flake by its text
 and resolved directory, never by content), `--expr` or `--file`, the
-`--arg`s, `-I` and `NIX_PATH`, `pure-eval`, `--json`, `--raw`, the `system`
-setting, the working directory and `--reference-lock-file`. Everything the
+`--arg`s, `-I` and `NIX_PATH`, `pure-eval`, `--json`, `--raw`, `--apply`, the
+`system` setting, the working directory and `--reference-lock-file`. Everything the
 evaluation read is in the read set, so an edit, a `nix flake update` or a
 changed variable makes it evaluate again. `--override-input`,
 `--override-flake` and the flags that write a lock file fall back before
