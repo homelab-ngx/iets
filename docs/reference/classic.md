@@ -445,6 +445,13 @@ Falls back on:
 - a flake reference that is not local, such as `nixpkgs#hello`;
 - any other flag, and `--help` and `--version` before the `--`.
 
+#### `nix flake lock [PATH]`
+
+Default `.`, with `--refresh`. It is `iets flake lock`
+(`docs/reference/commands.md`). Falls back on: a new registry or
+`sourcehut:` input, a local source that iets refuses, a flake reference that
+is not local, and any other flag. Nothing is written before it falls back.
+
 #### `nix flake prefetch-inputs [FLAKEREF]`
 
 Default `.`, with the global flags. It fetches every locked input that the
@@ -476,7 +483,7 @@ local, and any other flag.
 - an installable that is not a derivation, under `nix build` or
   `nix derivation show`;
 - `--arg`/`--argstr` with a flake (Nix refuses that);
-- every `nix flake …` command except `prefetch-inputs`;
+- every `nix flake …` command except `lock` (where it can) and `prefetch-inputs`;
 - `nix shell`, `nix profile`, `nix store`, `nix copy`, `nix repl`,
   `nix log`, `nix why-depends`, and every other subcommand;
 - any flag not listed in this page.

@@ -432,6 +432,7 @@ pub(crate) fn from_commit(
         );
     };
     tree.attrs.insert("url".into(), AttrVal::Str(url.into()));
+    tree.attrs.insert("ref".into(), AttrVal::Str(r#ref));
     if bool_attr(args, "shallow").unwrap_or(false) {
         tree.counter = None;
     }

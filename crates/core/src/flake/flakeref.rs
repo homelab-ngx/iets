@@ -230,6 +230,11 @@ fn indirect(p: &[&str], shown: &str) -> R<Attrs> {
 const CURL: &str = "url narHash name unpack rev revCount lastModified";
 const GIT_FLAGS: &str = "shallow submodules lfs exportIgnore allRefs verifyCommit";
 
+/// Whether git.cc reads the query parameter `k` as a flag.
+pub(super) fn is_git_flag(k: &str) -> bool {
+    listed(GIT_FLAGS, k)
+}
+
 /// fetchers.cc:Input::fromURL.
 fn input_from_url(mut url: Url, require_tree: bool) -> R<Attrs> {
     let scheme = url.scheme.clone();

@@ -5,8 +5,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::config::Config;
 use crate::error::{Error, Result};
-use crate::eval::{EvalResult, Evaluator, Pos};
+use crate::eval::{EvalConfig, EvalResult, Evaluator, Pos};
 use crate::source::{self, AttrVal, Attrs, Lock, SourceRef, lock};
 use crate::sys;
 
@@ -15,7 +16,17 @@ pub use crate::flake::flakeref::has_scheme;
 pub use crate::source::Tree;
 
 #[doc(inline)]
-pub use crate::flake::{is_flake_ref, parse_attr_path, select};
+pub use crate::flake::{is_flake_ref, parse_attr_path, prefetch, select, write_lock};
+
+/// The evaluator for [`prefetch`] and [`write_lock`]: impure, as a moving
+/// reference has no hash yet, with the restrictions of `cfg`.
+pub fn fetcher(cfg: &Config) -> Evaluator {
+    EvalConfig::new()
+        .pure(false)
+        .restrict_eval(cfg.restrict_eval())
+        .allowed_uris(cfg.allowed_uris())
+        .build()
+}
 
 /// The flake's outputs, with the reference's attribute path selected from
 /// them. The lock is read, the inputs are fetched and `call-flake.nix` runs.

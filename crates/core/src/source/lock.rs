@@ -14,7 +14,7 @@ pub const EMPTY: &str = r#"{"nodes":{"root":{}},"root":"root","version":7}"#;
 #[derive(Debug)]
 pub struct Lock {
     pub root: String,
-    json: Value,
+    pub(crate) json: Value,
     /// The nodes the root reaches, itself included.
     reached: Vec<String>,
 }

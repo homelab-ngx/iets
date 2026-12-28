@@ -80,8 +80,8 @@ Anything else is unsupported, and classic mode hands it to the real
 root needs a `narHash`, or must be a relative `path:` input, and every input
 the `flake.nix` declares needs a lock entry. Otherwise the run says
 `flake.lock missing or incomplete, run nix flake lock`. A flake that declares
-no inputs needs no lock file, as in Nix. iets has no registry,
-no locking in memory and no `nix flake lock` of its own, so if you change an
+no inputs needs no lock file, as in Nix. iets has no registry and
+no locking in memory. Only `iets flake lock` writes a lock, so if you change an
 input's URL in `flake.nix` and don't lock again, iets doesn't notice. The
 lock wins.
 

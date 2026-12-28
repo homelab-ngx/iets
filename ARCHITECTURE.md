@@ -45,7 +45,7 @@ abstraction is wrong or the feature belongs elsewhere.
 ## Non-goals
 
 Local store writes, local builds, a builder daemon of our own, unlocked
-flakes (registries, `nix flake lock`), a Mercurial fetcher, a REPL, a
+flakes (registries, locking in memory), a Mercurial fetcher, a REPL, a
 debugger, a bytecode VM.
 
 nix-grpc-store (github.com/Mic92/nix-grpc-store) is the supported gRPC
@@ -103,7 +103,8 @@ The evaluator:
 Around it:
 
 - `flake/`: locked flakes. Nix's `call-flake.nix` embedded verbatim,
-  `fetchTree` for locked inputs.
+  `fetchTree` for locked inputs. `resolve.rs` resolves a source for
+  `iets flake prefetch` and writes `flake.lock` for `iets flake lock`.
 - `source/`: a reference resolves to a tree and a lock. The fetchers, the
   input store and the source control system of a local working tree
   (`scm.rs`, with git as its one implementation) are behind it.
