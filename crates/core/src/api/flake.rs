@@ -130,6 +130,9 @@ pub fn metadata(ev: &mut Evaluator, fr: &FlakeRef) -> Result<Value> {
     let flake = crate::flake::read_flake_tree(ev, fr, tree, true, true)?;
     let mut locked = source::attrs_json(&flake.root.attrs);
     locked["__final"] = json!(true);
+    if !flake.root.subdir.is_empty() {
+        locked["dir"] = json!(flake.root.subdir);
+    }
     let mut out = json!({
         "path": flake.root.path.to_full_string(),
         "lastModified": locked["lastModified"],

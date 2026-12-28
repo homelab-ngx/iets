@@ -471,6 +471,14 @@ fn get_flake_of_a_local_git_subdirectory() {
     git(&repo, &["commit", "-qm", "locked flake"]);
     let rev = stdout(&git(&repo, &["rev-parse", "HEAD"]));
 
+    let metadata = ok(f
+        .iets()
+        .args(["flake", "metadata", "--json"])
+        .current_dir(&real));
+    let metadata: Value = serde_json::from_slice(&metadata.stdout).unwrap();
+    assert_eq!(metadata["locked"]["dir"], "real");
+    assert_eq!(metadata["revision"], rev);
+
     let expr = |query: &str| {
         format!(
             r#"(builtins.getFlake "git+file://{}?{query}").result"#,
