@@ -10,6 +10,10 @@ use iets::sys::path_to_internal;
 use rstest::rstest;
 use std::io::Write as _;
 #[cfg(unix)]
+use std::os::fd::OwnedFd;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -652,15 +656,13 @@ fn parse_check(
     #[case] want: Option<(&str, u64, u64, &str)>,
     #[values(false, true)] stdin: bool,
 ) {
-    if stdin && cfg!(not(unix)) {
-        return;
-    }
     let d = tempdir().unwrap();
     fs::write(d.path().join("a.nix"), src).unwrap();
     let file = if stdin { "/dev/stdin" } else { "a.nix" };
     let mut child = bin
         .cmd()
         .current_dir(d.path())
+        .env("IETS_LINT", "url-literal=error")
         .args(["parse", "--check", "--log-format", "internal-json", file])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -686,6 +688,40 @@ fn parse_check(
     assert_eq!(r["raw_msg"], msg);
     assert_eq!(r["file"], format!("{file}:{line}:{column}"));
     assert_eq!((&r["line"], &r["column"]), (&line.into(), &column.into()));
+}
+
+/// Node gives a child sockets for its pipes, and Linux cannot open those by path.
+#[cfg(unix)]
+#[rstest]
+fn parse_reads_a_socket_on_stdin(bin: Iets) {
+    let (mut ours, theirs) = UnixStream::pair().unwrap();
+    ours.write_all(b"foo").unwrap();
+    drop(ours);
+    let o = bin
+        .cmd()
+        .args(["parse", "--check", "/dev/stdin"])
+        .stdin(OwnedFd::from(theirs))
+        .output()
+        .unwrap();
+    assert!(
+        stderr(&o).contains("undefined variable 'foo'"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[rstest]
+fn an_unreadable_file_list_is_an_error(bin: Iets) {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("list"), b"a\xff\n").unwrap();
+    let o = bin
+        .cmd()
+        .args(["parse", "--check", "-"])
+        .stdin(fs::File::open(d.path().join("list")).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("cannot read the list of files"));
 }
 
 /// One refused or missing file does not hide the errors of the next.

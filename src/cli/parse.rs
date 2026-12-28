@@ -8,7 +8,7 @@ use crate::syntax::{dump, line_col, parse};
 use crate::{error, log};
 
 use std::time::Instant;
-use std::{fs, io};
+use std::{fs, io, io::Read as _};
 
 /// What `iets parse` prints for a file that parses.
 #[derive(Clone, Copy, PartialEq)]
@@ -49,17 +49,27 @@ pub fn main(argv: &[String]) -> i32 {
     }
     let files: Vec<String> = match names.as_slice() {
         [] => help::arg_error("parse needs FILE... or - to read them from stdin"),
-        [dash] if dash == "-" => io::read_to_string(io::stdin())
-            .unwrap_or_default()
-            .lines()
-            .map(str::to_owned)
-            .collect(),
+        [dash] if dash == "-" => match io::read_to_string(io::stdin()) {
+            Ok(list) => list.lines().map(str::to_owned).collect(),
+            Err(e) => return error::Error::io("cannot read the list of files", e).report(),
+        },
         _ => names,
     };
     if form == Form::Check {
         return cmd_check(files);
     }
     cmd_parse(&files, form)
+}
+
+/// The bytes of `file`. `/dev/stdin` is read from the open descriptor: Linux
+/// cannot open the path when stdin is a socket.
+fn read(file: &str) -> io::Result<Vec<u8>> {
+    if file != "/dev/stdin" {
+        return fs::read(file);
+    }
+    let mut src = Vec::new();
+    io::stdin().read_to_end(&mut src)?;
+    Ok(src)
 }
 
 /// `--check`: refuse what `nix-instantiate --parse` refuses, on the
@@ -69,7 +79,7 @@ fn cmd_check(files: Vec<String>) -> i32 {
     cli::run_parallel(run, move |ev, _| {
         let mut code = 0;
         for file in &files {
-            match fs::read(file) {
+            match read(file) {
                 Ok(src) => {
                     if let Err(r) = api::check_source(ev, file.as_bytes(), &src) {
                         code = r.emit();
@@ -90,7 +100,7 @@ pub fn cmd_parse(files: &[String], form: Form) -> i32 {
     let mut bytes = 0usize;
     let start = Instant::now();
     for (i, file) in files.iter().enumerate() {
-        let src = match fs::read(file) {
+        let src = match read(file) {
             Ok(s) => s,
             Err(e) => {
                 error::Error::io(format!("cannot read {file}"), e).report();
