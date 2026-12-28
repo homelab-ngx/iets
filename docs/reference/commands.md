@@ -1036,23 +1036,31 @@ The registry and the scope rules are in `docs/reference/lints.md`.
 ## `parse`
 
 ```
-iets parse [-q | --json] [--log-format F] FILE...
+iets parse [-q | --json | --check] [--log-format F] FILE...
 ```
 
 Parse each `FILE` and print its syntax tree. With `FILE` as `-`, iets reads
-the list of files from stdin.
+the list of files from stdin. To parse text from stdin, give `/dev/stdin` as
+the `FILE`.
 
 | Flag | Effect |
 |---|---|
 | `-q` | print only the parse errors and the totals |
 | `--json` | print each tree as one line of JSON (`docs/reference/syntax-tree.md`) |
+| `--check` | print only the errors, and refuse an undefined variable too, as `nix-instantiate --parse` does; nothing is evaluated or linted |
 | `--log-format F` | `internal-json`: stderr is Nix's `@nix {...}` records |
 
 - stdout: the tree of each file as S-expressions. With `--json`, one line of
   JSON for each file, with the kind and the byte span of each node. With
   `-q`, nothing; stderr gets one summary line,
-  `N files, N bytes, N errors, T s`.
-- Exit: 0, 1 when a file failed to parse, 2 on a usage error.
+  `N files, N bytes, N errors, T s`. With `--check`, nothing.
+- `--check` differs from Nix where the parser or the builtins do:
+  `docs/reference/divergences.md` (**Experimental-feature builtins**,
+  **A NUL byte outside a string**, **Nesting depth of a file**). iets also
+  accepts `|>` and `<|` without the `pipe-operators` feature.
+- Exit: 0, 1 when a file cannot be read or was refused, 2 on a usage error.
+  The `code` of the record tells them apart: `io`, `parse` or
+  `undefined-var` (`docs/reference/errors.md`).
 
 ## `cache`
 

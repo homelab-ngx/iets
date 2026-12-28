@@ -8,12 +8,15 @@ use iets::store::hash::{HashAlgo, hash_bytes};
 
 use iets::sys::path_to_internal;
 use rstest::rstest;
+use std::io::Write as _;
+#[cfg(unix)]
+use std::os::fd::OwnedFd;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-#[cfg(unix)]
-use std::process::Stdio;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::{env, fs};
 use tempfile::tempdir;
 
@@ -633,6 +636,124 @@ fn current_system_is_the_hosts(bin: Iets) {
         &["eval", "--impure", "--expr", "builtins.currentSystem"],
     );
     assert_eq!(o.stdout, want.as_bytes(), "{}", stderr(&o));
+}
+
+/// `parse --check` refuses what `nix-instantiate --parse` refuses, with the
+/// code and the position in the record.
+#[rstest]
+#[case::ok(
+    "{ lib, ... }: with lib; { a = foo; b = <x>; c = ./d; e = __currentSystem; }",
+    None
+)]
+#[case::not_evaluated("{ a = throw \"no\"; b = import ./missing.nix; }", None)]
+#[case::not_linted("{ a = http://example.org/; }", None)]
+#[case::syntax("{\n  x = ;\n}", Some(("parse", 2, 7, "syntax error, unexpected ';'")))]
+#[case::undefined("{\n  x = a: foo;\n}", Some(("undefined-var", 2, 10, "undefined variable 'foo'")))]
+#[case::inherited("{ inherit foo; }", Some(("undefined-var", 1, 11, "undefined variable 'foo'")))]
+fn parse_check(
+    bin: Iets,
+    #[case] src: &str,
+    #[case] want: Option<(&str, u64, u64, &str)>,
+    #[values(false, true)] stdin: bool,
+) {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("a.nix"), src).unwrap();
+    let file = if stdin { "/dev/stdin" } else { "a.nix" };
+    let mut child = bin
+        .cmd()
+        .current_dir(d.path())
+        .env("IETS_LINT", "url-literal=error")
+        .args(["parse", "--check", "--log-format", "internal-json", file])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    if stdin {
+        pipe.write_all(src.as_bytes()).unwrap();
+    }
+    drop(pipe);
+    let o = child.wait_with_output().unwrap();
+    let err = stderr(&o);
+    assert!(o.stdout.is_empty(), "{}", stdout(&o));
+    assert_eq!(o.status.code(), Some(i32::from(want.is_some())), "{err}");
+    let Some((code, line, column, msg)) = want else {
+        assert!(err.is_empty(), "{err}");
+        return;
+    };
+    let record = err.strip_prefix("@nix ").expect("a record");
+    let r: serde_json::Value = serde_json::from_str(record).expect("one record");
+    assert_eq!(r["code"], code);
+    assert_eq!(r["raw_msg"], msg);
+    assert_eq!(r["file"], format!("{file}:{line}:{column}"));
+    assert_eq!((&r["line"], &r["column"]), (&line.into(), &column.into()));
+}
+
+/// Node gives a child sockets for its pipes, and Linux cannot open those by path.
+#[cfg(unix)]
+#[rstest]
+fn parse_reads_a_socket_on_stdin(bin: Iets) {
+    let (mut ours, theirs) = UnixStream::pair().unwrap();
+    ours.write_all(b"foo").unwrap();
+    drop(ours);
+    let o = bin
+        .cmd()
+        .args(["parse", "--check", "/dev/stdin"])
+        .stdin(OwnedFd::from(theirs))
+        .output()
+        .unwrap();
+    assert!(
+        stderr(&o).contains("undefined variable 'foo'"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[rstest]
+fn an_unreadable_file_list_is_an_error(bin: Iets) {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("list"), b"a\xff\n").unwrap();
+    let o = bin
+        .cmd()
+        .args(["parse", "--check", "-"])
+        .stdin(fs::File::open(d.path().join("list")).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("cannot read the list of files"));
+}
+
+/// One refused or missing file does not hide the errors of the next.
+#[rstest]
+fn parse_check_reports_every_file(bin: Iets) {
+    let d = tempdir().unwrap();
+    fs::write(d.path().join("a.nix"), "foo").unwrap();
+    fs::write(d.path().join("b.nix"), "{").unwrap();
+    fs::write(d.path().join("ok.nix"), "1").unwrap();
+    let o = bin
+        .cmd()
+        .current_dir(d.path())
+        .args([
+            "parse",
+            "--check",
+            "a.nix",
+            "missing.nix",
+            "b.nix",
+            "ok.nix",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let err = stderr(&o);
+    for want in [
+        "undefined variable 'foo'\n       at a.nix:1:1\n",
+        "cannot read missing.nix",
+        "at b.nix:1:2\n",
+    ] {
+        assert!(err.contains(want), "{want}: {err}");
+    }
+    assert_eq!(err.matches("error: ").count(), 3, "{err}");
 }
 
 #[cfg(target_os = "linux")]

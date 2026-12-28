@@ -1346,6 +1346,58 @@ fn internal_json_errors() {
     );
 }
 
+/// `iets parse --check` against `nix-instantiate --parse` on the same text.
+#[test]
+fn parse_check_agrees_with_nix() {
+    let s = store!();
+    let f = Farm::new(&s);
+    let mut c = Checks::default();
+    let j = ["--log-format", "internal-json"];
+    for (i, (code, src)) in [
+        (
+            None,
+            "{ lib, ... }: with lib; { a = foo; b = <x>; c = ./d; }",
+        ),
+        (
+            None,
+            "{ a = throw \"no\"; b = __curPos; c = __currentSystem; }",
+        ),
+        (None, "let x = { }; in { inherit (x); }"),
+        (Some("parse"), "{ x = ; }"),
+        (Some("parse"), "{ a.b = 1; a.b.c = 2; }"),
+        (Some("undefined-var"), "{ x = a: foo; }"),
+        (Some("undefined-var"), "{ inherit foo; }"),
+        (Some("undefined-var"), "{ inherit (foo); }"),
+        (Some("undefined-var"), "rec { inherit (foo); }"),
+        (Some("undefined-var"), "{ inherit __curPos; }"),
+        (Some("undefined-var"), "let inherit __curPos; in 1"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let p = s.write(&format!("p{i}.nix"), src);
+        let p = p.to_str().unwrap();
+        let ours = s.iets().args(["parse", "--check"]).args(j).arg(p).output();
+        let real = f
+            .real("nix-instantiate")
+            .arg("--parse")
+            .args(j)
+            .arg(p)
+            .output();
+        let (ours, real) = (ours.unwrap(), real.unwrap());
+        let ((a, oc), (b, _)) = (err_record(&stderr(&ours)), err_record(&stderr(&real)));
+        c.check(
+            src,
+            ours.status.code() == real.status.code()
+                && a["line"] == b["line"]
+                && a["column"] == b["column"]
+                && oc.as_str() == code
+                && real.status.success() == code.is_none(),
+            format!("real {b}\n  ours {a} {oc}"),
+        );
+    }
+}
+
 /// A flag or a setting with no effect: one warning that gives the reason,
 /// where Nix prints nothing. stdout and the exit code stay Nix's.
 #[test]

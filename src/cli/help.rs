@@ -232,12 +232,14 @@ current directory) uses, then the scope and its roots ('iets help lints').
 ";
 
 const PARSE: &str = "\
-usage: iets parse [-q | --json] [--log-format F] FILE...
+usage: iets parse [-q | --json | --check] [--log-format F] FILE...
 
 Parse each FILE and print its syntax tree; FILE - reads the list from stdin.
 
   -q                    print only the parse errors and the totals
   --json                print each tree as one line of JSON
+  --check               print only errors, undefined variables too, as
+                        'nix-instantiate --parse' reports them
   --log-format F        internal-json: stderr as Nix JSON records
 
 'iets help syntax-tree' is the schema of the JSON.
