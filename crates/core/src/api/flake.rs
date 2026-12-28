@@ -12,6 +12,7 @@ use crate::builtins::{fetch, text};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::eval::{EvalConfig, EvalResult, Evaluator, Pos};
+use crate::flake::read_flake_tree;
 use crate::source::{self, AttrVal, Attrs, Lock, SourceRef, lock};
 use crate::store::path::StorePath;
 use crate::sys;
@@ -128,7 +129,7 @@ impl Info {
 /// Inspect a locked flake without calling its outputs or fetching its inputs.
 pub fn metadata(ev: &mut Evaluator, fr: &FlakeRef) -> Result<Value> {
     let tree = tree(ev, &fr.source)?;
-    let flake = crate::flake::read_flake_tree(ev, fr, tree, true, true)?;
+    let flake = read_flake_tree(ev, fr, tree, true, true)?;
     let mut locked = source::attrs_json(&flake.root.attrs);
     locked["__final"] = json!(true);
     if !flake.root.subdir.is_empty() {
@@ -155,7 +156,7 @@ pub fn metadata(ev: &mut Evaluator, fr: &FlakeRef) -> Result<Value> {
 /// The caller registers the returned paths before printing the archive.
 pub fn archive(ev: &mut Evaluator, fr: &FlakeRef) -> Result<(Value, Vec<StorePath>)> {
     let tree = tree(ev, &fr.source)?;
-    let flake = crate::flake::read_flake_tree(ev, fr, tree, true, true)?;
+    let flake = read_flake_tree(ev, fr, tree, true, true)?;
     let mut paths = vec![flake.root.path];
     let mut active = HashSet::new();
     let mut memo = HashMap::new();
