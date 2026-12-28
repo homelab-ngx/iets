@@ -596,16 +596,20 @@ Both commands default to `.`. They accept GitHub, GitLab, Git, path and
 archive sources. `--refresh` bypasses the time limit on cached branch
 lookups. Immutable trees can still come from the cache.
 
-For these commands, `GH_TOKEN` or `GITHUB_TOKEN` supplies the default
-github.com token, and `GITLAB_TOKEN` or `GL_TOKEN` the gitlab.com personal
-access token. Explicit `access-tokens` in nix.conf or `NIX_CONFIG` win.
+For these commands, `GH_TOKEN` or `GITHUB_TOKEN` supplies the github.com
+token, and `GITLAB_TOKEN` or `GL_TOKEN` the gitlab.com personal access
+token. `GITHUB_SERVER_URL`, and `GITLAB_HOST` or `CI_SERVER_HOST`, name
+another server, and then the token goes to that one alone. Explicit
+`access-tokens` in nix.conf or `NIX_CONFIG` win.
 Use the normal Git credential helpers or SSH agent for Git transports.
 
 `lock` takes a local flake and writes a version 7 `flake.lock`, retaining
 pins for unchanged inputs. It follows nested declarations, overrides and
-`follows`. A new registry input needs an explicit URL. Local sources and
-the lock file must belong to the current user on Unix. In Git, add a new
-lock file to the index so evaluations of the working tree can see it.
+`follows`. A new registry input needs an explicit URL, and an input that is
+a Git working tree with uncommitted changes is an error. Local sources
+outside `/nix/store` and the lock file must belong to the current user on
+Unix, and only the root flake can name one. In Git, add a new lock file to
+the index so evaluations of the working tree can see it.
 
 ## `prefetch`
 

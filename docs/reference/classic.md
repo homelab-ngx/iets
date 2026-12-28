@@ -443,6 +443,13 @@ Falls back on:
 - a flake reference that is not local, such as `nixpkgs#hello`;
 - any other flag, and `--help` and `--version` before the `--`.
 
+#### `nix flake lock [PATH]`
+
+Default `.`, with `--refresh`. It is `iets flake lock`
+(`docs/reference/commands.md`). Falls back on: a new registry or
+`sourcehut:` input, a local source that iets refuses, a flake reference that
+is not local, and any other flag. Nothing is written before it falls back.
+
 #### `nix flake prefetch-inputs [FLAKEREF]`
 
 Default `.`, with the global flags. It fetches every locked input that the

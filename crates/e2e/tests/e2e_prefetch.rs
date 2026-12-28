@@ -202,7 +202,16 @@ fn flake_prefetch_and_lock() {
     e2e::git(&dep, &["add", "."]);
     e2e::git(&dep, &["commit", "-qm", "first"]);
     let git = format!("git+file://{}?ref=main", dep.display());
-    for r in ["path:./src", "./dep", &git, &archive] {
+    let file = format!("file+file://{}/src/a.txt", s.dir().display());
+    let refs = [
+        "path:./src",
+        "./dep",
+        "./dep?shallow=1",
+        &git,
+        &archive,
+        &file,
+    ];
+    for r in refs {
         let args = ["flake", "prefetch", "--json", "--refresh", r];
         let ours = json(s.iets().args(args));
         let nix = json(s.nix("nix").args(args));
@@ -264,6 +273,207 @@ fn flake_prefetch_and_lock() {
     );
     assert_ne!(code(s.iets().args(["flake", "lock", "./root"])), 0);
     assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+/// Every lock iets writes is the one Nix writes for the same flake.
+#[test]
+fn flake_lock_agrees_with_nix() {
+    let s = store!();
+    let (archive, _) = tarball(&s);
+    let here = s.dir().display().to_string();
+    let repo = |name: &str, flake: &str| {
+        let dir = s.dir().join(name);
+        s.write(&format!("{name}/flake.nix"), flake);
+        e2e::git(&dir, &["init", "-q", "-b", "main"]);
+        e2e::git(&dir, &["add", "."]);
+        e2e::git(&dir, &["commit", "-qm", "first"]);
+    };
+    s.write("plain.txt", "text");
+    s.write("odd.tar.gz.patch", "not an archive");
+    repo("leaf", "{ outputs = _: { v = 1; }; }");
+    repo("other", "{ outputs = _: { v = 2; }; }");
+    repo(
+        "options",
+        "{ inputs.self.submodules = true; outputs = _: { }; }",
+    );
+    s.write("mid/own/flake.nix", "{ outputs = _: { v = 3; }; }");
+    repo(
+        "mid",
+        r#"{
+        inputs.c.url = "github:unused/c";
+        inputs.d.url = "github:unused/d";
+        inputs.d.inputs.c.follows = "c";
+        inputs.own.url = "path:./own";
+        outputs = _: { };
+    }"#,
+    );
+    s.write(
+        "two/flake.nix",
+        r#"{ inputs.c.url = "github:unused/c"; inputs.e.url = "github:unused/e"; outputs = _: { }; }"#,
+    );
+    s.write("root/sub/flake.nix", "{ outputs = _: { v = 4; }; }");
+    let leaf = format!("git+file://{here}/leaf");
+    let other = format!("git+file://{here}/other");
+    let mid = format!("git+file://{here}/mid");
+    let cases = [
+        // files and archives
+        format!(
+            r#"f = {{ url = "file+file://{here}/plain.txt"; flake = false; }};
+            g = {{ url = "file://{here}/odd.tar.gz.patch"; flake = false; }};
+            h = {{ url = "{archive}"; flake = false; }};"#
+        ),
+        // references of every form
+        format!(
+            r#"a.url = "{leaf}?ref=main"; b = {{ type = "git"; url = "file://{here}/leaf"; }};
+            p.url = "path:{here}/two"; p.inputs.c.follows = "a"; p.inputs.e.follows = "b";
+            q.url = ./sub; r = {{ url = "path:./sub"; flake = false; }};
+            o.url = "git+file://{here}/options";"#
+        ),
+        // the root's overrides: local, relative to the root, and merged with
+        // those that the input itself declares
+        format!(
+            r#"mid.url = "{mid}";
+            mid.inputs.c.url = "path:./sub";
+            mid.inputs.d.url = "path:{here}/two";
+            mid.inputs.d.inputs.e = {{ url = "{other}"; flake = false; }};"#
+        ),
+    ];
+    let lock = s.dir().join("root/flake.lock");
+    let read =
+        || -> serde_json::Value { serde_json::from_slice(&fs::read(&lock).unwrap()).unwrap() };
+    for inputs in &cases {
+        let _ = fs::remove_file(&lock);
+        s.write(
+            "root/flake.nix",
+            &format!("{{ inputs = {{ {inputs} }}; outputs = _: {{ }}; }}"),
+        );
+        ok(s.nix("nix").args(["flake", "lock", "./root"]));
+        let nix = read();
+        // a lock of Nix stays as it is
+        let bytes = fs::read(&lock).unwrap();
+        ok(s.iets().args(["flake", "lock", "./root"]));
+        assert_eq!(fs::read(&lock).unwrap(), bytes, "{inputs}");
+        fs::remove_file(&lock).unwrap();
+        ok(s.iets().args(["flake", "lock", "./root"]));
+        assert_eq!(read(), nix, "{inputs}");
+        ok(s.nix("nix")
+            .args(["flake", "metadata", "--no-update-lock-file", "./root"]));
+    }
+}
+
+/// An input that did not change is not fetched, whatever became of its source.
+#[test]
+fn flake_lock_keeps_pins_without_their_source() {
+    let s = store!();
+    let here = s.dir().display().to_string();
+    s.write("leaf/flake.nix", "{ outputs = _: { }; }");
+    s.write(
+        "dep/flake.nix",
+        &format!(r#"{{ inputs.leaf.url = "path:{here}/leaf"; outputs = _: {{ }}; }}"#),
+    );
+    let root = |more: &str| {
+        let text = format!(
+            r#"{{ inputs.dep.url = "path:{here}/dep"; inputs.dep.inputs.leaf.url = "path:{here}/leaf";
+            {more} outputs = _: {{ }}; }}"#
+        );
+        s.write("root/flake.nix", &text);
+    };
+    let lock = || ok(s.iets().args(["flake", "lock", "./root"]));
+    let read = || -> serde_json::Value {
+        serde_json::from_slice(&fs::read(s.dir().join("root/flake.lock")).unwrap()).unwrap()
+    };
+    root("");
+    lock();
+    let first = read();
+    s.write("dep/extra", "changed");
+    fs::remove_dir_all(s.dir().join("leaf")).unwrap();
+    lock();
+    assert_eq!(read(), first);
+    s.write("new/flake.nix", "{ outputs = _: { }; }");
+    root(&format!(r#"inputs.new.url = "path:{here}/new";"#));
+    lock();
+    let second = read();
+    assert_eq!(second["nodes"]["dep"], first["nodes"]["dep"]);
+    assert_eq!(second["nodes"]["leaf"], first["nodes"]["leaf"]);
+    assert_eq!(second["nodes"]["new"]["locked"]["type"], "path");
+}
+
+#[test]
+fn flake_lock_refuses() {
+    let s = store!();
+    let here = s.dir().display().to_string();
+    let repo = s.dir().join("repo");
+    s.write("repo/flake.nix", "{ outputs = _: { }; }");
+    e2e::git(&repo, &["init", "-q", "-b", "main"]);
+    e2e::git(&repo, &["add", "."]);
+    e2e::git(&repo, &["commit", "-qm", "first"]);
+    s.write("repo/flake.nix", "{ outputs = _: { dirty = 1; }; }");
+    s.write(
+        "reads/flake.nix",
+        &format!(r#"{{ inputs.x.url = "path:{here}/repo"; outputs = _: {{ }}; }}"#),
+    );
+    s.write(
+        "cycle/flake.nix",
+        &format!(r#"{{ inputs.x.url = "path:{here}/cycle"; outputs = _: {{ }}; }}"#),
+    );
+    for (inputs, why) in [
+        (
+            format!(r#"x.url = "git+file://{here}/repo";"#),
+            "uncommitted changes",
+        ),
+        (
+            format!(r#"x.url = "path:{here}/reads";"#),
+            "a dependency cannot fetch an external local path",
+        ),
+        (r#"x.url = "path:../reads";"#.into(), ""),
+        (
+            r#"x.url = "nixpkgs";"#.into(),
+            "'indirect' is not supported",
+        ),
+    ] {
+        s.write(
+            "root/flake.nix",
+            &format!("{{ inputs = {{ {inputs} }}; outputs = _: {{ }}; }}"),
+        );
+        let out = s.iets().args(["flake", "lock", "./root"]).output().unwrap();
+        assert!(!out.status.success(), "{inputs}");
+        assert!(stderr(&out).contains(why), "{inputs}: {}", stderr(&out));
+        assert!(!s.dir().join("root/flake.lock").exists(), "{inputs}");
+    }
+    assert_ne!(code(s.iets().args(["flake", "lock", "./cycle"])), 0);
+    // what only Nix can lock, and a prefetch into /nix/store, go to Nix
+    for args in [
+        &["nix", "flake", "lock", "./root"][..],
+        &["nix", "flake", "prefetch", "--json", "./repo"],
+    ] {
+        let out = (s.iets().args(args).env("IETS_NIX_FALLBACK", "never"))
+            .output()
+            .unwrap();
+        assert!(stderr(&out).contains("falling back to nix"), "{args:?}");
+    }
+}
+
+/// The mode of `flake.lock` is the user's, not a temporary file's.
+#[cfg(unix)]
+#[test]
+fn flake_lock_keeps_the_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = store!();
+    s.write("dep/flake.nix", "{ outputs = _: { }; }");
+    let flake = |name: &str| {
+        let here = s.dir().display();
+        let text = format!(r#"{{ inputs.{name}.url = "path:{here}/dep"; outputs = _: {{ }}; }}"#);
+        s.write("root/flake.nix", &text);
+    };
+    let path = s.dir().join("root/flake.lock");
+    let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    flake("a");
+    ok(s.iets().args(["flake", "lock", "./root"]));
+    assert_eq!(mode(&path), mode(&s.dir().join("root/flake.nix")));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o664)).unwrap();
+    flake("b");
+    ok(s.iets().args(["flake", "lock", "./root"]));
+    assert_eq!(mode(&path), 0o664);
 }
 
 #[test]

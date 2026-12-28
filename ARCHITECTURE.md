@@ -45,7 +45,7 @@ abstraction is wrong or the feature belongs elsewhere.
 ## Non-goals
 
 Local store writes, local builds, a builder daemon of our own, unlocked
-flakes (registries, `nix flake lock`), a Mercurial fetcher, a REPL, a
+flakes (registries, locking in memory), a Mercurial fetcher, a REPL, a
 debugger, a bytecode VM.
 
 nix-grpc-store (github.com/Mic92/nix-grpc-store) is the supported gRPC

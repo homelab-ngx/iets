@@ -4,7 +4,13 @@
 //! to a store and no file is edited: the hash is the whole answer. The
 //! operation is `plumbing fetch`; what is here is the `--json` choice.
 
-use crate::cli::plumbing;
+use std::process::exit;
+
+use crate::api::flake;
+use crate::cli::{Error, Evaluator, help, plumbing, render};
+use crate::config::Config;
+use crate::env::Env;
+use crate::session::Session;
 
 pub const HELP: &str = "\
 usage: iets prefetch [FLAGS] URL
@@ -44,20 +50,23 @@ flake to flake.lock. Both commands default to the current directory.
   --json                print hash, storePath, original and locked
 ";
 
-/// Leave other Nix flags to classic mode's fallback.
-pub(super) fn supports(argv: &[String]) -> bool {
-    matches!(argv.first().map(String::as_str), Some("lock" | "prefetch"))
-        && argv.iter().all(|s| {
-            !s.starts_with('-') || s == "--refresh" || (s == "--json" && argv[0] == "prefetch")
-        })
+/// `nix flake lock` with only the flags that `iets flake lock` has.
+/// `nix flake prefetch` stays with Nix: it adds the tree to /nix/store.
+pub(super) fn classic_lock(argv: &[String]) -> bool {
+    argv.split_first().is_some_and(|(sub, rest)| {
+        sub == "lock" && rest.iter().all(|s| !s.starts_with('-') || s == "--refresh")
+    })
 }
 
 pub fn flake(argv: &[String]) -> i32 {
-    use crate::api::flake;
-    use crate::cli::{help, render, report};
-    use crate::eval::EvalConfig;
-    use crate::{config::Config, session::Session};
+    match run_flake(argv) {
+        Ok(()) => 0,
+        Err((ev, e)) => crate::cli::report(&ev, &e),
+    }
+}
 
+/// `iets flake`; the evaluator of an error describes its position.
+pub(super) fn run_flake(argv: &[String]) -> Result<(), (Evaluator, Box<Error>)> {
     let prefetch = match argv.first().map(String::as_str) {
         Some("prefetch") => true,
         Some("lock") => false,
@@ -78,67 +87,102 @@ pub fn flake(argv: &[String]) -> i32 {
     }
     let mut cfg = match Config::read(&[]) {
         Ok(c) => c,
-        Err(e) => return e.report(),
+        Err(e) => exit(e.report()),
     };
     if refresh {
         cfg.set("tarball-ttl", "0");
     }
     tokens(&mut cfg, &Session::current().env);
     cfg.announce();
-    let mut ev = EvalConfig::new()
-        .pure(false)
-        .restrict_eval(cfg.restrict_eval())
-        .allowed_uris(cfg.allowed_uris())
-        .build();
+    let mut ev = flake::fetcher(&cfg);
     let arg = arg.unwrap_or(".");
-    let result = if prefetch {
+    let done = if prefetch {
         flake::prefetch(&mut ev, arg).map(|v| {
             if json {
                 render::line(&v.to_string());
             } else {
-                render::line(v["hash"].as_str().unwrap());
+                render::line(v["hash"].as_str().unwrap_or_default());
             }
         })
     } else {
         flake::write_lock(&mut ev, arg)
     };
-    match result {
-        Ok(()) => 0,
-        Err(e) => report(&ev, &e),
-    }
+    done.map_err(|e| (ev, e))
 }
 
-/// A configured host or repository token takes precedence over the environment.
-fn tokens(cfg: &mut crate::config::Config, env: &crate::env::Env) {
-    for (host, names, prefix) in [
-        ("github.com", ["GH_TOKEN", "GITHUB_TOKEN"], ""),
-        ("gitlab.com", ["GITLAB_TOKEN", "GL_TOKEN"], "PAT:"),
+/// Tokens from the environment, for the one host that issued them: a CI job
+/// of a self-hosted forge names its server. A configured host or repository
+/// token takes precedence.
+fn tokens(cfg: &mut Config, env: &Env) {
+    for (servers, default, names, prefix) in [
+        (
+            &["GITHUB_SERVER_URL"][..],
+            "github.com",
+            ["GH_TOKEN", "GITHUB_TOKEN"],
+            "",
+        ),
+        (
+            &["GITLAB_HOST", "CI_SERVER_HOST"],
+            "gitlab.com",
+            ["GITLAB_TOKEN", "GL_TOKEN"],
+            "PAT:",
+        ),
     ] {
+        let server = servers.iter().find_map(|k| env.non_empty(k));
+        let host = server.as_deref().unwrap_or(default);
+        let host = host.split_once("://").map_or(host, |(_, h)| h);
+        let host = host.split('/').next().unwrap_or(host);
         if let Some(t) = names.iter().find_map(|k| env.non_empty(k))
             && !t.contains(char::is_whitespace)
-            && !cfg
-                .list("access-tokens")
-                .iter()
-                .any(|e| e.starts_with(&format!("{host}=")))
+            && !host.contains(|c: char| c.is_whitespace() || c == '=')
+            && !(cfg.list("access-tokens").iter()).any(|e| e.starts_with(&format!("{host}=")))
         {
             cfg.set("extra-access-tokens", &format!("{host}={prefix}{t}"));
         }
     }
 }
 
-#[test]
-fn environment_tokens_are_host_defaults() {
-    let mut cfg = crate::config::Config::empty();
-    let env = crate::env::Env::isolated().with([("GITHUB_TOKEN", "gh"), ("GITLAB_TOKEN", "gl")]);
-    tokens(&mut cfg, &env);
-    assert_eq!(
-        cfg.list("access-tokens"),
-        ["github.com=gh", "gitlab.com=PAT:gl"]
-    );
-    cfg.set("access-tokens", "github.com=configured");
-    tokens(&mut cfg, &env);
-    assert_eq!(
-        cfg.list("access-tokens"),
-        ["github.com=configured", "gitlab.com=PAT:gl"]
-    );
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list(conf: &str, env: &[(&str, &str)]) -> Vec<String> {
+        let mut cfg = Config::empty();
+        if !conf.is_empty() {
+            cfg.set("access-tokens", conf);
+        }
+        tokens(&mut cfg, &Env::isolated().with(env.iter().copied()));
+        (cfg.list("access-tokens").iter())
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn environment_tokens_are_host_defaults() {
+        let env = [("GITHUB_TOKEN", "gh"), ("GITLAB_TOKEN", "gl")];
+        assert_eq!(list("", &env), ["github.com=gh", "gitlab.com=PAT:gl"]);
+        assert_eq!(
+            list("github.com=configured", &env),
+            ["github.com=configured", "gitlab.com=PAT:gl"]
+        );
+        assert_eq!(
+            list("", &[("GH_TOKEN", "a"), ("GITHUB_TOKEN", "b")]),
+            ["github.com=a"]
+        );
+        assert!(list("", &[("GH_TOKEN", "a b=c")]).is_empty());
+    }
+
+    #[test]
+    fn a_self_hosted_token_never_goes_to_the_public_host() {
+        let env = [
+            ("GITHUB_TOKEN", "gh"),
+            ("GITHUB_SERVER_URL", "https://git.example.org/"),
+            ("GITLAB_TOKEN", "gl"),
+            ("CI_SERVER_HOST", "lab.example.org"),
+        ];
+        assert_eq!(
+            list("", &env),
+            ["git.example.org=gh", "lab.example.org=PAT:gl"]
+        );
+    }
 }

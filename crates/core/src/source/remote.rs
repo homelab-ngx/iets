@@ -120,7 +120,7 @@ pub(crate) fn locked_unchecked(ev: &mut Evaluator, attrs: &Attrs, pos: Pos) -> E
             return by_rev(ev, attrs, pos);
         }
         if !ev.pure() && str_attr(attrs, "type") == Some("tarball") {
-            return unlocked_tarball(ev, attrs, pos);
+            return unlocked_url(ev, attrs, pos);
         }
         let msg = format!(
             "cannot fetch unlocked input '{}' (no narHash); run nix flake lock",
@@ -195,7 +195,7 @@ fn by_rev(ev: &mut Evaluator, attrs: &Attrs, pos: Pos) -> EvalResult<Tree> {
 /// URL serves now. The evaluation is not cached, since the next download may
 /// differ. When the server names an immutable URL (the lockable tarball
 /// protocol), the tree is the input of that URL.
-fn unlocked_tarball(ev: &mut Evaluator, attrs: &Attrs, pos: Pos) -> EvalResult<Tree> {
+pub(crate) fn unlocked_url(ev: &mut Evaluator, attrs: &Attrs, pos: Pos) -> EvalResult<Tree> {
     let name = to_url(attrs);
     let fail = |e: String| {
         Error::boxed(
@@ -209,8 +209,13 @@ fn unlocked_tarball(ev: &mut Evaluator, attrs: &Attrs, pos: Pos) -> EvalResult<T
     fetchable(&url, pos)?;
     let local = local_file(ev, &url, pos)?;
     log::evaluation_message(&format!("iets: fetching input '{name}'"));
+    let tag = url_tag(&url);
+    if str_attr(attrs, "type") == Some("file") {
+        let hash = fetch_unnamed_file(ev, &url, local, &tag).map_err(fail)?;
+        return named(ev, attrs, &hash, None, pos);
+    }
     let (_, hash, date, link) =
-        fetch_unnamed(ev, &url, local, &headers, &url_tag(&url), "source").map_err(fail)?;
+        fetch_unnamed(ev, &url, local, &headers, &tag, "source").map_err(fail)?;
     let immutable = link
         .map(|l| immutable_input(&l))
         .transpose()
@@ -334,6 +339,21 @@ fn fetch_unnamed(
         spool::Tree::index_dated(spool, limits.max_size).map_err(|e| e.to_string())?;
     let (sp, hash) = store_tree(ev, name, tree)?;
     Ok((sp, hash, last_modified, link))
+}
+
+/// [`fetch_unnamed`] for a `file` input, which is kept as it is served.
+fn fetch_unnamed_file(
+    ev: &mut Evaluator,
+    url: &str,
+    local: Option<SrcPath>,
+    tag: &str,
+) -> result::Result<Hash, String> {
+    let staged = treestore::stage(tag).ok_or("no cache directory to hold it")?;
+    let mut spool = spool::Spool::create_in(staged.dir()).map_err(|e| e.to_string())?;
+    let limits = Limits::new(nix_conf(ev.session())).map_err(|e| e.to_string())?;
+    download(ev, url, local, &[], limits, false, &mut spool)?;
+    let tree = spool::Tree::file(spool).map_err(|e| e.to_string())?;
+    store_tree(ev, "source", tree).map(|(_, hash)| hash)
 }
 
 /// The lock file's name for a locked input, else its attrs as a URL.
@@ -1074,7 +1094,7 @@ fn tarball_url(
     attrs: &Attrs,
 ) -> result::Result<(String, Vec<(String, String)>), String> {
     let ty = str_attr(attrs, "type").unwrap_or("");
-    if ty == "tarball" {
+    if matches!(ty, "tarball" | "file") {
         let url = str_attr(attrs, "url").ok_or("the lock has no 'url'")?;
         return Ok((url.to_string(), Vec::new()));
     }
