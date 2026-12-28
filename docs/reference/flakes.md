@@ -78,6 +78,37 @@ prints.
   behaves like `nix eval --raw`: the value becomes a string without copying
   paths to the store.
 
+## Inspecting a locked flake
+
+```sh
+iets flake metadata --json ./wrapper
+iets flake archive --json ./wrapper
+```
+
+Both commands take a local flake reference without a fragment (default
+`.`). They check the root declarations without calling `outputs` and never
+write a lock, so `--no-write-lock-file` is accepted. Use `--impure` for
+local inputs outside the root that pure evaluation cannot read.
+
+- `metadata` prints a subset of Nix's JSON. The root has `path` (its
+  computed store path; the root tree is not added to the store),
+  `lastModified` (Unix seconds), `locked` (the root source attributes,
+  including `narHash`, Nix's `__final`, and `dir` for a subdirectory),
+  `description` when declared, `revision` for a Git revision, and `locks`
+  (the checked lock with `version`, `root` and `nodes`). For a Git root,
+  `locked` has no `ref` or `revCount`; Nix's `fingerprint`, `original`,
+  `originalUrl`, `resolved`, `resolvedUrl`, `url`, `revCount` and
+  `dirtyRevision` are outside the subset. Start at
+  `locks.nodes[locks.root].inputs`. A string names another node, whose
+  `locked.rev` and `locked.narHash` identify a pinned Git input. An array
+  is a `follows` path from the root. No input is fetched.
+- `archive` adds the sources to the local Nix store. Each object has
+  `path` (the store path) and `inputs` keyed by input name, recursively.
+  For example, `inputs.dep.inputs.nixpkgs.path` names the tree used by
+  `dep`. Leaves have `"inputs": {}`. A relative path shares its parent's
+  source and has no `path`. A `follows` edge is omitted. Use the metadata
+  to find the input it follows.
+
 ## Flake references
 
 The command line, `builtins.parseFlakeRef`, `builtins.flakeRefToString`,

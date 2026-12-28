@@ -39,17 +39,6 @@ pub fn cmd_prefetch(argv: &[String]) -> i32 {
     plumbing::fetch(unpack, algo, rest, json)
 }
 
-pub const FLAKE_HELP: &str = "\
-usage: iets flake prefetch [--json] [--refresh] [FLAKEREF]
-       iets flake lock [--refresh] [PATH]
-
-Prefetch a source into the iets input store or write the inputs of a local
-flake to flake.lock. Both commands default to the current directory.
-
-  --refresh             resolve moving references again
-  --json                print hash, storePath, original and locked
-";
-
 /// `nix flake lock` with only the flags that `iets flake lock` has.
 /// `nix flake prefetch` stays with Nix: it adds the tree to /nix/store.
 pub(super) fn classic_lock(argv: &[String]) -> bool {
@@ -70,7 +59,7 @@ pub(super) fn run_flake(argv: &[String]) -> Result<(), Box<(Evaluator, Box<Error
     let prefetch = match argv.first().map(String::as_str) {
         Some("prefetch") => true,
         Some("lock") => false,
-        word => help::unknown_subcommand(word, &["prefetch", "lock"]),
+        word => help::unknown_subcommand(word, &["prefetch", "lock", "metadata", "archive"]),
     };
     let mut json = false;
     let mut refresh = false;

@@ -12,6 +12,7 @@ pub mod devenv;
 pub mod diff;
 pub mod docs;
 pub mod eval;
+pub mod flake;
 pub mod help;
 pub mod jobs;
 #[cfg(test)]
@@ -25,7 +26,7 @@ pub mod search;
 
 use help::{arg_error, each_arg};
 
-use crate::api::{self, flake};
+use crate::api;
 use crate::eval::{Error, Evaluator};
 use crate::lint::{self, Level, Scope};
 use crate::log::{self, Activity};
@@ -239,7 +240,7 @@ fn setting(flag: &str, setting: &str, value: String) -> (String, String) {
 /// The input a positional argument (or `-f`) names: a flake reference when
 /// it looks like one, else a file.
 fn set_positional(a: &mut EvalArgs, s: &str) {
-    if flake::is_flake_ref(s) {
+    if api::flake::is_flake_ref(s) {
         set_input(a, Input::Flake(s.to_string()))
     } else {
         set_input(a, Input::File(s.to_string()))

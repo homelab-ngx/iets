@@ -214,7 +214,7 @@ fn command(argv: Vec<String>, classic: Option<String>) -> i32 {
             "eval-jobs" => cli::jobs::cmd_eval_jobs(&rest),
             "print-dev-env" => cli::devenv::cmd_print_dev_env(&rest),
             "plumbing" => cli::plumbing::main(&rest),
-            "flake" => cli::prefetch::flake(&rest),
+            "flake" => cli::flake::main(&rest),
             "prefetch" => cli::prefetch::cmd_prefetch(&rest),
             "search" => cli::search::cmd_search(&rest),
             "lint" => cli::cmd_lint(&rest),

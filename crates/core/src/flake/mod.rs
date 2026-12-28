@@ -333,16 +333,27 @@ fn load_flake(ev: &mut Evaluator, fr: &FlakeRef, top: bool) -> EvalResult<Word> 
         source::scm::record_detect(ev.trace(), &fr.dir, found);
     }
     let root = source::tree(ev, &fr.source, pos)?;
-    load_flake_tree(ev, fr, root, top, true)
+    load_flake_tree(ev, fr, root, top)
 }
 
-fn load_flake_tree(
+pub(crate) struct ReadFlake {
+    pub root: source::Tree,
+    pub lock: lock::Lock,
+    pub attrs: &'static AttrsObj,
+    lock_bytes: Vec<u8>,
+    source_info: Word,
+    dir: Word,
+}
+
+/// Stop before calling outputs. Inspection and evaluation must see the
+/// same tree (including inputs.self) and check the same lock.
+pub(crate) fn read_flake_tree(
     ev: &mut Evaluator,
     fr: &FlakeRef,
     root: source::Tree,
     top: bool,
     apply_self: bool,
-) -> EvalResult<Word> {
+) -> EvalResult<ReadFlake> {
     let pos = Pos::NONE;
     let store = root.path.to_full_string();
     let base = sys::from_native(store.as_bytes());
@@ -383,7 +394,7 @@ fn load_flake_tree(
         && let Some(a) = inputs.and_then(|a| a.get(ev.sym(b"self")))
         && let Some(tree) = refetch_self(ev, fr, &root, a.cell.get(), pos)?
     {
-        return load_flake_tree(ev, fr, tree, top, false);
+        return read_flake_tree(ev, fr, tree, top, false);
     }
     let tree_lock = [flake_dir, b"/flake.lock"].concat();
     if fr.lock.is_none() && store_hooks::stat(ev, &tree_lock, false) == Kind::Symlink {
@@ -437,14 +448,37 @@ fn load_flake_tree(
         ignored::nix_config_seen();
     }
 
+    Ok(ReadFlake {
+        root,
+        lock,
+        attrs,
+        lock_bytes,
+        source_info,
+        dir: ev.mk_string(subdir),
+    })
+}
+
+fn load_flake_tree(
+    ev: &mut Evaluator,
+    fr: &FlakeRef,
+    root: source::Tree,
+    top: bool,
+) -> EvalResult<Word> {
+    let pos = Pos::NONE;
+    let ReadFlake {
+        lock,
+        lock_bytes,
+        source_info,
+        dir,
+        ..
+    } = read_flake_tree(ev, fr, root, top, true)?;
     let ir = ev.compile_internal(b"\xc2\xabcall-flake\xc2\xbb", CALL_FLAKE.as_bytes())?;
     let root_env = ev.root_env;
     let call_flake = ev.eval(root_env, ir)?;
     let lock_str = ev.mk_string(&lock_bytes);
-    let dir_w = ev.mk_string(subdir);
     let mut ov = vec![
         (ev.sym(b"sourceInfo"), pos, source_info),
-        (ev.sym(b"dir"), pos, dir_w),
+        (ev.sym(b"dir"), pos, dir),
     ];
     let ov = ev.mk_attrs(&mut ov, pos)?;
     let mut overrides = vec![(ev.sym(lock.root.as_bytes()), pos, ov)];
@@ -592,7 +626,7 @@ pub fn get_flake(ev: &mut Evaluator, args: &[Word], pos: Pos) -> EvalResult<Word
         subdir: String::new(),
         counter: None,
     };
-    load_flake_tree(ev, &fr, root, false, true)
+    load_flake_tree(ev, &fr, root, false)
 }
 
 /// [`get_flake`] on a `github` or `gitlab` reference. Without a `rev`, the
@@ -643,7 +677,7 @@ fn fetched_flake(
         probed: false,
         lock: None,
     };
-    load_flake_tree(ev, &fr, root, false, true)
+    load_flake_tree(ev, &fr, root, false)
 }
 
 /// An error outside the evaluator as an evaluation error at `pos`.

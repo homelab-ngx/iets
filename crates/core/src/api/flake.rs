@@ -2,13 +2,18 @@
 //! tree is resolved and its outputs are evaluated; `crate::flake` is private
 //! and nothing above this line reaches into it (docs/explanation/plumbing-and-porcelain.md).
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde_json::{Value, json};
+
+use crate::builtins::{fetch, text};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::eval::{EvalConfig, EvalResult, Evaluator, Pos};
 use crate::source::{self, AttrVal, Attrs, Lock, SourceRef, lock};
+use crate::store::path::StorePath;
 use crate::sys;
 
 pub use crate::flake::FlakeRef;
@@ -118,4 +123,105 @@ impl Info {
         }
         Ok(out)
     }
+}
+
+/// Inspect a locked flake without calling its outputs or fetching its inputs.
+pub fn metadata(ev: &mut Evaluator, fr: &FlakeRef) -> Result<Value> {
+    let tree = tree(ev, &fr.source)?;
+    let flake = crate::flake::read_flake_tree(ev, fr, tree, true, true)?;
+    let mut locked = source::attrs_json(&flake.root.attrs);
+    locked["__final"] = json!(true);
+    if !flake.root.subdir.is_empty() {
+        locked["dir"] = json!(flake.root.subdir);
+    }
+    let mut out = json!({
+        "path": flake.root.path.to_full_string(),
+        "lastModified": locked["lastModified"],
+        "locked": locked,
+        "locks": flake.lock.json,
+    });
+    if let Some(rev) = flake.root.rev() {
+        out["revision"] = json!(rev);
+    }
+    if let Some(d) = flake.attrs.get(ev.sym(b"description")) {
+        let s =
+            ev.force_string_no_ctx(d.cell.get(), d.pos, "while reading the flake description")?;
+        out["description"] = json!(String::from_utf8_lossy(s));
+    }
+    Ok(out)
+}
+
+/// Fetch the sources in the lock, retaining input names (not node IDs).
+/// The caller registers the returned paths before printing the archive.
+pub fn archive(ev: &mut Evaluator, fr: &FlakeRef) -> Result<(Value, Vec<StorePath>)> {
+    let tree = tree(ev, &fr.source)?;
+    let flake = crate::flake::read_flake_tree(ev, fr, tree, true, true)?;
+    let mut paths = vec![flake.root.path];
+    let mut active = HashSet::new();
+    let mut memo = HashMap::new();
+    let result = archive_node(
+        ev,
+        &flake.lock,
+        &flake.lock.root,
+        &mut paths,
+        &mut active,
+        &mut memo,
+        0,
+    )?;
+    Ok((result, paths))
+}
+
+fn archive_node<'a>(
+    ev: &mut Evaluator,
+    lock: &'a Lock,
+    key: &'a str,
+    paths: &mut Vec<StorePath>,
+    active: &mut HashSet<&'a str>,
+    memo: &mut HashMap<&'a str, Value>,
+    depth: usize,
+) -> Result<Value> {
+    if depth > 128 {
+        return Err(Error::Flake(format!("deeply nested node '{key}'")));
+    }
+    if let Some(out) = memo.get(key) {
+        return Ok(out.clone());
+    }
+    if !active.insert(key) {
+        return Err(Error::Flake(format!("follow cycle at node '{key}'")));
+    }
+    let built = (|| -> Result<Value> {
+        let node = &lock.json["nodes"][key];
+        let mut out = json!({"inputs": {}});
+        let locked = &node["locked"];
+        if key == lock.root {
+            out["path"] = json!(paths[0].to_full_string());
+        } else if !(locked["type"] == "path"
+            && locked["path"].as_str().is_some_and(|p| !p.starts_with('/')))
+        {
+            // As in call-flake.nix, dir selects a subdirectory after the fetch.
+            let mut attrs = locked.clone();
+            if let Some(m) = attrs.as_object_mut() {
+                m.remove("dir");
+            }
+            let raw = ev.mk_string(attrs.to_string().as_bytes());
+            let input = text::json::from_json(ev, &[raw], Pos::NONE)?;
+            let tree = fetch::fetch_tree_source(ev, input, Pos::NONE)?;
+            out["path"] = json!(tree.path.to_full_string());
+            paths.push(tree.path);
+        }
+        if let Some(inputs) = node["inputs"].as_object() {
+            for (name, spec) in inputs {
+                // A follows array points to a source already archived elsewhere.
+                if let Some(child) = spec.as_str() {
+                    out["inputs"][name] =
+                        archive_node(ev, lock, child, paths, active, memo, depth + 1)?;
+                }
+            }
+        }
+        Ok(out)
+    })();
+    active.remove(key);
+    let out = built?;
+    memo.insert(key, out.clone());
+    Ok(out)
 }

@@ -25,7 +25,7 @@ iets COMMAND [ARGS...]
 | `run` | build an app or a package and run its program |
 | `search` | print the packages that match every regular expression |
 | `diff` | print what differs between two derivations |
-| `flake` | prefetch a source or write a local flake’s lock file |
+| `flake` | prefetch or lock a flake, or inspect or archive a locked local flake as JSON |
 | `prefetch` | print the hash of a URL or of a fixed-output derivation |
 | `eval-jobs` | print a jobset's derivations as JSON lines |
 | `print-dev-env` | print the bash of a flake's devShell |
@@ -601,6 +601,8 @@ changed hello 2.12 -> 2.12.1
 ```sh
 iets flake prefetch --json --refresh github:ipetkov/crane/master
 iets flake lock .
+iets flake metadata --json ./wrapper
+iets flake archive --json ./wrapper
 ```
 
 `prefetch` prints the source's NAR hash. With `--json` it prints `hash`,
@@ -624,6 +626,14 @@ a Git working tree with uncommitted changes is an error. Local sources
 outside `/nix/store` and the lock file must belong to the current user on
 Unix, and only the root flake can name one. In Git, add a new lock file to
 the index so evaluations of the working tree can see it.
+
+`metadata` and `archive` inspect a locked local flake (default `.`) without
+evaluating its outputs or writing a lock. Both require `--json`; `--impure`
+permits local inputs outside the root, and `--no-write-lock-file` is
+accepted as a no-op. `metadata` prints the root metadata and lock graph;
+`archive` adds the input sources to the local Nix store and prints their
+paths by input name. The JSON shapes and how to traverse the lock and
+archive are in `docs/reference/flakes.md`.
 
 ## `prefetch`
 

@@ -214,10 +214,21 @@ pub(crate) fn path_nar_hash(
 }
 
 pub fn fetch_tree(ev: &mut Evaluator, args: &[Word], pos: Pos) -> EvalResult<Word> {
+    let tree = fetch_tree_source(ev, args[0], pos)?;
+    let name = str_attr(&tree.attrs, "narHash").and_then(|h| ev.input_names.get(h));
+    if let Some(name) = &name {
+        ev.known.name_flake(&tree.path, name.clone());
+    }
+    let source = name.map(|n| format!("inputs.{n}"));
+    emit_tree_attrs(ev, &tree, source.as_deref(), pos)
+}
+
+/// The same fetch for flake archive, which needs the store path itself.
+pub(crate) fn fetch_tree_source(ev: &mut Evaluator, input: Word, pos: Pos) -> EvalResult<Tree> {
     ev.demand_during_dump()?;
-    purity::unhashed_fetch(ev, "fetchTree", args[0], pos)?;
-    let from_url = ev.force(args[0])?.as_attrs().is_none();
-    let mut attrs = collect_attrs(ev, args[0], pos)?;
+    purity::unhashed_fetch(ev, "fetchTree", input, pos)?;
+    let from_url = ev.force(input)?.as_attrs().is_none();
+    let mut attrs = collect_attrs(ev, input, pos)?;
     if ev.pure() {
         check_locked(&attrs, pos)?;
     }
@@ -263,7 +274,7 @@ pub fn fetch_tree(ev: &mut Evaluator, args: &[Word], pos: Pos) -> EvalResult<Wor
                     );
                     let sym = ev.sym(b"narHash");
                     let at = ev
-                        .force(args[0])?
+                        .force(input)?
                         .as_attrs()
                         .and_then(|a| a.get(sym))
                         .map(|a| a.pos);
@@ -296,12 +307,7 @@ pub fn fetch_tree(ev: &mut Evaluator, args: &[Word], pos: Pos) -> EvalResult<Wor
             "fetchTree input type '{other}' is not supported"
         ),
     };
-    let name = str_attr(&tree.attrs, "narHash").and_then(|h| ev.input_names.get(h));
-    if let Some(name) = &name {
-        ev.known.name_flake(&tree.path, name.clone());
-    }
-    let source = name.map(|n| format!("inputs.{n}"));
-    emit_tree_attrs(ev, &tree, source.as_deref(), pos)
+    Ok(tree)
 }
 
 /// fetchTree.cc:fetch for `builtins.fetchTarball`: with a `sha256` the store

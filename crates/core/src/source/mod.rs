@@ -86,6 +86,10 @@ pub fn to_url(a: &Attrs) -> String {
 
 /// The attributes as JSON, for error messages.
 pub fn attrs_to_json(a: &Attrs) -> String {
+    attrs_json(a).to_string()
+}
+
+pub(crate) fn attrs_json(a: &Attrs) -> serde_json::Value {
     let mut m = serde_json::Map::new();
     for (k, v) in a {
         let v = match v {
@@ -95,7 +99,7 @@ pub fn attrs_to_json(a: &Attrs) -> String {
         };
         m.insert(k.clone(), v);
     }
-    serde_json::Value::Object(m).to_string()
+    serde_json::Value::Object(m)
 }
 
 pub fn parse_nar_hash(s: &str) -> error::Result<Hash> {
