@@ -481,7 +481,7 @@ local, and any other flag.
 - an installable that is not a derivation, under `nix build` or
   `nix derivation show`;
 - `--arg`/`--argstr` with a flake (Nix refuses that);
-- every `nix flake …` command except `prefetch-inputs`;
+- every `nix flake …` command except `lock` (where it can) and `prefetch-inputs`;
 - `nix shell`, `nix profile`, `nix store`, `nix copy`, `nix repl`,
   `nix log`, `nix why-depends`, and every other subcommand;
 - any flag not listed in this page.

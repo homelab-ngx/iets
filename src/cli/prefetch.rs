@@ -2,15 +2,15 @@
 //! derivation produces, on stdout (docs/reference/commands.md). It replaces nurl,
 //! nix-prefetch and nix-prefetch-url for the common cases. Nothing is written
 //! to a store and no file is edited: the hash is the whole answer. The
-//! operation is `plumbing fetch`; what is here is the `--json` choice.
-
-use std::process::exit;
+//! operation is `plumbing fetch`; what is here is the `--json` choice, plus
+//! `iets flake prefetch` and `iets flake lock`, which resolve sources and
+//! write a local flake's lock file.
 
 use crate::api::flake;
 use crate::cli::{Error, Evaluator, help, plumbing, render};
 use crate::config::Config;
 use crate::env::Env;
-use crate::session::Session;
+use crate::session::{Session, exit};
 
 pub const HELP: &str = "\
 usage: iets prefetch [FLAGS] URL
@@ -61,12 +61,12 @@ pub(super) fn classic_lock(argv: &[String]) -> bool {
 pub fn flake(argv: &[String]) -> i32 {
     match run_flake(argv) {
         Ok(()) => 0,
-        Err((ev, e)) => crate::cli::report(&ev, &e),
+        Err(b) => crate::cli::report(&b.0, &b.1),
     }
 }
 
 /// `iets flake`; the evaluator of an error describes its position.
-pub(super) fn run_flake(argv: &[String]) -> Result<(), (Evaluator, Box<Error>)> {
+pub(super) fn run_flake(argv: &[String]) -> Result<(), Box<(Evaluator, Box<Error>)>> {
     let prefetch = match argv.first().map(String::as_str) {
         Some("prefetch") => true,
         Some("lock") => false,
@@ -107,7 +107,7 @@ pub(super) fn run_flake(argv: &[String]) -> Result<(), (Evaluator, Box<Error>)> 
     } else {
         flake::write_lock(&mut ev, arg)
     };
-    done.map_err(|e| (ev, e))
+    done.map_err(|e| Box::new((ev, e)))
 }
 
 /// Tokens from the environment, for the one host that issued them: a CI job

@@ -23,7 +23,10 @@ fn unsupported(e: impl std::fmt::Display) -> Box<EvalError> {
 /// A source on this machine belongs to this user, or is in the store, which
 /// nobody can change.
 fn owned(path: &Path) -> EvalResult<()> {
-    let m = fs::metadata(path).map_err(|e| error(format!("{}: {e}", path.display())))?;
+    // Resolve `..` and links first, so that a path spelled `/nix/store/../..`
+    // cannot borrow the store's trust for a directory outside it.
+    let path = fs::canonicalize(path).map_err(|e| error(format!("{}: {e}", path.display())))?;
+    let m = fs::metadata(&path).map_err(|e| error(format!("{}: {e}", path.display())))?;
     if !sys::fs::owned_by_me(&m) && !path.starts_with("/nix/store") {
         return Err(unsupported(format!(
             "'{}' is not owned by the current user",
@@ -34,7 +37,7 @@ fn owned(path: &Path) -> EvalResult<()> {
 }
 
 pub fn prefetch(ev: &mut Evaluator, arg: &str) -> EvalResult<Json> {
-    let mut p = flakeref::parse(arg).map_err(error)?;
+    let mut p = flakeref::parse(arg).map_err(|e| eval_error(e, POS))?;
     if !p.fragment.is_empty() {
         return Err(error("flake prefetch takes a source without a fragment"));
     }
@@ -556,7 +559,7 @@ fn store_dirs(tree: &Tree) -> (Vec<u8>, Vec<u8>) {
 
 /// Write only after the new graph is complete and every follows path resolves.
 pub fn write_lock(ev: &mut Evaluator, arg: &str) -> EvalResult<()> {
-    let fr = crate::api::flake_ref(arg, &crate::api::cwd()).map_err(error)?;
+    let fr = crate::api::flake_ref(arg, &crate::api::cwd()).map_err(|e| eval_error(e, POS))?;
     if !fr.attr.is_empty() || matches!(fr.source, SourceRef::Commit { .. }) {
         return Err(error("flake lock needs a local working directory"));
     }
@@ -636,4 +639,18 @@ pub fn write_lock(ev: &mut Evaluator, arg: &str) -> EvalResult<()> {
         f.set_permissions(mode)
     })
     .map_err(error)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_store_path_cannot_climb_out_of_the_store() {
+        if !Path::new("/nix/store").is_dir() || sys::fs::owned_by_me(&fs::metadata("/").unwrap()) {
+            return;
+        }
+        let e = owned(Path::new("/nix/store/../../..")).unwrap_err();
+        assert!(e.msg.contains("not owned by the current user"), "{}", e.msg);
+    }
 }

@@ -444,6 +444,7 @@ fn flake_lock_refuses() {
     // what only Nix can lock, and a prefetch into /nix/store, go to Nix
     for args in [
         &["nix", "flake", "lock", "./root"][..],
+        &["nix", "flake", "lock", "nixpkgs"][..],
         &["nix", "flake", "prefetch", "--json", "./repo"],
     ] {
         let out = (s.iets().args(args).env("IETS_NIX_FALLBACK", "never"))
@@ -451,6 +452,44 @@ fn flake_lock_refuses() {
             .unwrap();
         assert!(stderr(&out).contains("falling back to nix"), "{args:?}");
     }
+}
+
+/// A local source outside the store belongs to the current user.
+#[test]
+fn local_sources_must_belong_to_the_current_user() {
+    use std::os::unix::fs::MetadataExt;
+    let s = store!();
+    let mine = fs::metadata(s.dir()).unwrap().uid();
+    if !std::path::Path::new("/nix/store").is_dir() || fs::metadata("/").unwrap().uid() == mine {
+        return;
+    }
+    let out = s
+        .iets()
+        .args(["flake", "prefetch", "--json", "path:/nix/store/../../.."])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("not owned by the current user"),
+        "{}",
+        stderr(&out)
+    );
+    s.write(
+        "owned/flake.nix",
+        r#"{ inputs.x.url = "path:/nix/store/../../.."; outputs = _: { }; }"#,
+    );
+    let out = s
+        .iets()
+        .args(["flake", "lock", "./owned"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("not owned by the current user"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!s.dir().join("owned/flake.lock").exists());
 }
 
 /// The mode of `flake.lock` is the user's, not a temporary file's.

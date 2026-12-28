@@ -103,7 +103,8 @@ The evaluator:
 Around it:
 
 - `flake/`: locked flakes. Nix's `call-flake.nix` embedded verbatim,
-  `fetchTree` for locked inputs.
+  `fetchTree` for locked inputs. `resolve.rs` resolves a source for
+  `iets flake prefetch` and writes `flake.lock` for `iets flake lock`.
 - `source/`: a reference resolves to a tree and a lock. The fetchers, the
   input store and the source control system of a local working tree
   (`scm.rs`, with git as its one implementation) are behind it.

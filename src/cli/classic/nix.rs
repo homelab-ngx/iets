@@ -101,8 +101,8 @@ pub fn main(argv: &[String]) -> i32 {
         "flake" if k == 0 && cli::prefetch::classic_lock(&rest) => {
             match cli::prefetch::run_flake(&rest) {
                 Ok(()) => 0,
-                Err((_, e)) if e.kind == ErrorKind::Unsupported => fallback(NAME, argv, &e.msg),
-                Err((ev, e)) => report(&ev, &e),
+                Err(b) if b.1.kind == ErrorKind::Unsupported => fallback(NAME, argv, &b.1.msg),
+                Err(b) => report(&b.0, &b.1),
             }
         }
         "flake" if rest.get(k).is_some_and(|s| s == "prefetch-inputs") => {
