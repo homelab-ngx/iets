@@ -254,6 +254,15 @@ pub fn report(ev: &Evaluator, e: &Error) -> i32 {
     report_of(ev, e).emit()
 }
 
+/// What `nix-instantiate --parse` refuses in the file `path` with the text
+/// `src`: a syntax error or an undefined variable. Evaluates and lints nothing.
+pub fn check_source(ev: &mut Evaluator, path: &[u8], src: &[u8]) -> Result<(), log::Report> {
+    match ev.compile_internal(path, src) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(report_of(ev, &e)),
+    }
+}
+
 /// The directory the `iets.toml` walk starts from: the entry file's
 /// directory, the flake directory, or cwd for an expression or `<name>`.
 pub fn entry_dir(a: &EvalArgs) -> PathBuf {
