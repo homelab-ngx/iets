@@ -1,7 +1,7 @@
 //! `iets --help`, `iets COMMAND --help`, `--version`, and the one way a
 //! native command reports a bad command line.
 
-use crate::cli::{classic, docs, plumbing, prefetch, render};
+use crate::cli::{classic, docs, flake, plumbing, prefetch, render};
 use crate::log;
 use crate::session::{Session, exit};
 
@@ -297,7 +297,7 @@ fn parts(cmd: Option<&str>) -> Option<[&'static str; 2]> {
         "diff" => [DIFF, ""],
         "eval-jobs" => [EVAL_JOBS, ""],
         "print-dev-env" => [PRINT_DEV_ENV, ""],
-        "flake" => [crate::cli::flake::HELP, ""],
+        "flake" => [flake::HELP, ""],
         "prefetch" => [prefetch::HELP, INPUT],
         "plumbing" => [plumbing::HELP, INPUT],
         "lint" => [LINT, ""],
