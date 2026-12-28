@@ -476,6 +476,8 @@ fn get_flake_of_a_local_git_subdirectory() {
         .args(["flake", "metadata", "--json"])
         .current_dir(&real));
     let metadata: Value = serde_json::from_slice(&metadata.stdout).unwrap();
+    assert_eq!(metadata["locked"]["type"], "git");
+    assert_eq!(metadata["locked"]["rev"], rev);
     assert_eq!(metadata["locked"]["dir"], "real");
     assert_eq!(metadata["revision"], rev);
 
@@ -1515,6 +1517,27 @@ fn a_locked_file_input_matches_nix() {
         .unwrap();
     assert!(prefetch.status.success(), "{}", stderr(&prefetch));
 
+    let flake_s = flake.to_str().unwrap();
+    let archive = ok(f.iets().args([
+        "flake",
+        "archive",
+        "--json",
+        "--impure",
+        "--no-write-lock-file",
+        flake_s,
+    ]));
+    let archive: Value = serde_json::from_slice(&archive.stdout).unwrap();
+    let expected = ok(f.s.nix("nix").args([
+        "flake",
+        "archive",
+        "--json",
+        "--no-write-lock-file",
+        flake_s,
+    ]));
+    let expected: Value = serde_json::from_slice(&expected.stdout).unwrap();
+    assert!(archive["inputs"]["payload"]["path"].as_str().is_some());
+    assert_eq!(archive, expected);
+
     let wrong = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
     write(&flake.join("flake.lock"), &lock(wrong));
     let mismatch = f.iets_eval(&vars, &args);
@@ -2365,4 +2388,45 @@ fn inspect_locked_wrapper() {
     for key in ["locks", "path", "description", "lastModified", "locked"] {
         assert_eq!(metadata[key], expected[key], "{key}");
     }
+}
+
+#[test]
+fn archive_accepts_a_shared_lock_node() {
+    let Some(f) = F::new() else { return };
+    let root = f.w("shared");
+    let dep = f.w("dep");
+    f.s.write("dep/flake.nix", "{ outputs = _: {}; }");
+    f.s.write(
+        "shared/flake.nix",
+        &format!(
+            r#"{{
+  inputs.a.url = "path:{dep}";
+  inputs.b.url = "path:{dep}";
+  outputs = _: throw "unused";
+}}"#
+        ),
+    );
+    ok(f.s.nix("nix").args(["flake", "lock", &root]));
+    let lock_path = Path::new(&root).join("flake.lock");
+    let mut lock: Value = serde_json::from_str(&fs::read_to_string(&lock_path).unwrap()).unwrap();
+    lock["nodes"]["root"]["inputs"] = json!({"a": "a", "b": "a"});
+    lock["nodes"].as_object_mut().unwrap().remove("b");
+    fs::write(&lock_path, lock.to_string()).unwrap();
+
+    let got = ok(f.iets().envs(f.no_nix()).args([
+        "flake",
+        "archive",
+        "--json",
+        "--impure",
+        "--no-write-lock-file",
+        &root,
+    ]));
+    let got: Value = serde_json::from_slice(&got.stdout).unwrap();
+    let expected =
+        ok(f.s
+            .nix("nix")
+            .args(["flake", "archive", "--json", "--no-write-lock-file", &root]));
+    let expected: Value = serde_json::from_slice(&expected.stdout).unwrap();
+    assert_eq!(got["inputs"]["a"], got["inputs"]["b"]);
+    assert_eq!(got, expected);
 }

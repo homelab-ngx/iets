@@ -155,6 +155,15 @@ pub fn complete(words: &[String]) -> (Candidates, u8) {
             return (pairs(cur, subs), NO_FILES);
         }
         ("lint", None) => return (pairs(cur, [("list", "print the lint registry")]), NO_FILES),
+        ("flake", None) => {
+            let subs = [
+                ("metadata", "print the root and lock graph as JSON"),
+                ("archive", "add input sources to the store as JSON"),
+                ("prefetch", "fetch a source into the input store"),
+                ("lock", "write a local flake's inputs to flake.lock"),
+            ];
+            return (pairs(cur, subs), NO_FILES);
+        }
         _ => {}
     }
 
@@ -293,6 +302,10 @@ mod tests {
     #[test]
     fn subcommands_and_topics() {
         assert_eq!(run(&["cache", ""]).0, ["gc", "dump", "paths"]);
+        assert_eq!(
+            run(&["flake", ""]).0,
+            ["metadata", "archive", "prefetch", "lock"]
+        );
         assert_eq!(run(&["completion", "f"]).0, ["fish"]);
         assert_eq!(run(&["completion", ""]).0, SHELLS);
         assert_eq!(run(&["completion", "fish", ""]), (vec![], NO_FILES));
