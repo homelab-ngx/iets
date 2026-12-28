@@ -85,7 +85,7 @@ pub enum Declared {
     Follows(Vec<String>),
     /// `url` and its attributes, `dir` included: the lock's `original`.
     Ref(String, serde_json::Map<String, Value>),
-    /// A form not compared: a path value, or the attributes of a reference.
+    /// A form not compared, such as a path outside the flake directory.
     Unknown,
 }
 

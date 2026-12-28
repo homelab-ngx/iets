@@ -222,7 +222,7 @@ fn declarations(
             return Err(error("'self' input attribute not allowed"));
         }
         let decl = ev.force_attrs(a.cell.get(), POS, "while reading a flake input")?;
-        let (want, sub) = input_decl(ev, decl, &name, POS)?;
+        let (want, sub) = input_decl(ev, decl, &name, dir, POS)?;
         let mut input = Input::new(None, None);
         match want {
             Declared::Follows(path) => input.follows = Some([prefix, &path].concat()),

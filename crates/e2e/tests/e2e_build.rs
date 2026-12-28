@@ -156,6 +156,62 @@ fn one_root() {
 }
 
 #[test]
+fn a_generated_wrapper_builds_from_its_lock() {
+    let s = store!();
+    s.write(
+        "wrapper/dep/flake.nix",
+        r#"{
+          outputs = { self }: {
+            pkg = derivation {
+              name = "wrapped";
+              system = "@SYSTEM@";
+              builder = "@SHELL@";
+              args = [ "-c" "echo locked > $out" ];
+            };
+          };
+        }"#,
+    );
+    let wrapper = r#"{
+      inputs.dep.url = ./dep;
+      outputs = { self, dep }: { inherit (dep) pkg; };
+    }"#;
+    let flake = s.write("wrapper/flake.nix", wrapper);
+    e2e::ok(s.nix("nix").args(["flake", "lock", "./wrapper"]));
+    let lock = flake.with_file_name("flake.lock");
+    let original = fs::read(&lock).unwrap();
+    let target = "./wrapper#pkg";
+    let first = build_with(&s, ("build-gc-root", "false"), &[target]);
+    assert!(first.status.success(), "{}", stderr(&first));
+    let contents = fs::read_to_string(stdout(&first)).unwrap();
+    assert_eq!(contents, "locked\n");
+    s.nix_store(&["--delete", &stdout(&first)]);
+    let again = build(&s, &["--no-cache", target]);
+    assert!(again.status.success(), "{}", stderr(&again));
+    assert_eq!(stdout(&again), stdout(&first));
+    assert_eq!(fs::read_to_string(stdout(&again)).unwrap(), contents);
+    assert_eq!(fs::read(&lock).unwrap(), original);
+    let nix = e2e::ok(s.nix("nix").args([
+        "build",
+        "--no-update-lock-file",
+        "--no-link",
+        "--print-out-paths",
+        target,
+    ]));
+    assert_eq!(stdout(&first), stdout(&nix));
+
+    // Regenerating the wrapper with a different input needs a new lock.
+    fs::write(flake, wrapper.replace("./dep", "./other")).unwrap();
+    let stale = build(&s, &[target]);
+    assert!(!stale.status.success());
+    assert!(
+        stderr(&stale).contains("input 'dep' is 'path:other' in flake.nix"),
+        "{}",
+        stderr(&stale)
+    );
+    assert_eq!(fs::read(&lock).unwrap(), original);
+}
+
+#[test]
 fn a_cold_build_reads_a_nested_text_source() {
     let s = store!();
     let expr = s.write(
