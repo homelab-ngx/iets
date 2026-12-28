@@ -469,6 +469,11 @@ pub fn activities() -> bool {
     records(&s) || drawn(&s)
 }
 
+/// Whether somebody reads records: internal-json, or a `json-log-path`.
+pub fn recording() -> bool {
+    records(&cur())
+}
+
 fn records(s: &Session) -> bool {
     s.log.json.load(Ordering::Relaxed) || s.log.sink().is_some()
 }
@@ -607,6 +612,14 @@ pub fn msg(level: u8, text: &str) {
     out(
         &json!({"action": "msg", "level": level, "msg": text}),
         Some(text),
+    );
+}
+
+/// A message at lvlInfo for the readers of records alone.
+pub fn info_record(text: &str) {
+    out(
+        &json!({"action": "msg", "level": LVL_INFO, "msg": text}),
+        None,
     );
 }
 

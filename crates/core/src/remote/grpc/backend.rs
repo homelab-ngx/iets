@@ -737,7 +737,7 @@ impl Backend for Grpc {
             return Ok(0);
         }
         let t0 = Instant::now();
-        let _copying = Copying::new(objects.len(), "local", &self.c.cfg.url());
+        let _copying = Copying::upload(objects.len(), &self.c.cfg.url());
         let bytes = build::add_multiple(&mut self.c, objects, &mut self.t)?;
         self.t.common.add += t0.elapsed();
         self.t.common.add_paths += objects.len();

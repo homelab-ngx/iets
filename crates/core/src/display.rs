@@ -296,6 +296,13 @@ pub(crate) mod tests {
     const W: usize = 60;
     const H: usize = 12;
 
+    #[test]
+    fn sizes_render_as_nix_renders_them() {
+        let got = [100, 2000, 10547, 1_572_864, 6_000_000_000].map(render_size);
+        let want = ["0.1 KiB", "2.0 KiB", "10.3 KiB", "1.5 MiB", "5.6 GiB"];
+        assert_eq!(got, want);
+    }
+
     /// A terminal that gets what a display wrote: cursor addressing, erase,
     /// scroll margins and autowrap, no reflow on resize. Like xterm, an erase
     /// at the last column takes that column along.

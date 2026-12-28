@@ -1,5 +1,5 @@
-//! What a command puts on a terminal: the stdout writer, the JSON dump,
-//! sizes, and the text layout of the values `crate::api::render` produces.
+//! What a command puts on a terminal: the stdout writer, the JSON dump
+//! and the text layout of the values `crate::api::render` produces.
 //! Presentation is porcelain-side and may be shared freely; the values
 //! themselves, and the JSON that is their contract, are not (docs/explanation/plumbing-and-porcelain.md).
 
@@ -66,8 +66,6 @@ pub fn pretty() -> bool {
     Session::current().out.is_terminal()
 }
 
-pub use crate::display::render_size as size;
-
 /// A status line on stderr: what a run did, not what it produced.
 pub fn status(text: &str) {
     log::line(text);
@@ -85,21 +83,5 @@ pub fn emit<T: Report + Text>(v: &T, as_json: bool) {
     match as_json {
         true => bytes(&json(&v.json(), false)),
         false => bytes(v.text().as_bytes()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sizes_render_as_nix_renders_them() {
-        let got: Vec<String> = [100, 2000, 10547, 1_572_864, 6_000_000_000]
-            .map(size)
-            .to_vec();
-        assert_eq!(
-            got,
-            ["0.1 KiB", "2.0 KiB", "10.3 KiB", "1.5 MiB", "5.6 GiB"]
-        );
     }
 }

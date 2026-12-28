@@ -14,34 +14,7 @@ use std::collections::BTreeSet;
 /// It is a log record, not output: `--json` prints the contract beside it,
 /// as Nix does.
 pub fn missing(m: &Missing) {
-    let sizes = format!(
-        "{} download, {} unpacked",
-        super::size(m.download_size),
-        super::size(m.nar_size)
-    );
-    let unknown = "don't know how to build these paths:".to_string();
-    let sections = [
-        (
-            &m.will_build,
-            "this derivation will be built:".into(),
-            format!("these {} derivations will be built:", m.will_build.len()),
-        ),
-        (
-            &m.will_substitute,
-            format!("this path will be fetched ({sizes}):"),
-            format!(
-                "these {} paths will be fetched ({sizes}):",
-                m.will_substitute.len()
-            ),
-        ),
-        (&m.unknown, unknown.clone(), unknown),
-    ];
-    for (paths, one, many) in sections {
-        if !paths.is_empty() {
-            log::msg(0, if paths.len() == 1 { &one } else { &many });
-            paths.iter().for_each(|p| log::msg(0, &format!("  {p}")));
-        }
-    }
+    m.lines().iter().for_each(|l| log::msg(0, l));
 }
 
 /// One store path per output: what a caller of `iets build` captures.

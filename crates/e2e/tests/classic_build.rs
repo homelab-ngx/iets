@@ -523,6 +523,153 @@ fn activity_records() {
     }
 }
 
+/// What a program that follows a build reads from the records: the messages and
+/// texts Nix shows by default, the builds and copies, and the last counts. The
+/// two runs differ in ids, in the hashes of the paths and in `who`.
+fn followed(s: &Store, stderr: &str, who: &str) -> Vec<String> {
+    let store = format!("{}/", s.store_dir().display());
+    let plain = |v: &str| -> String {
+        let text = strip_ansi(v);
+        let mut parts = text.split(&store);
+        let mut out = parts.next().unwrap().to_string();
+        parts.for_each(|p| out.push_str(p.split_once('-').map_or(p, |(_, name)| name)));
+        out.replace(who, "WHO")
+    };
+    let mut types = BTreeMap::new();
+    let mut counts = BTreeMap::new();
+    let mut events = Vec::new();
+    for r in records(stderr) {
+        let (id, ty) = (r["id"].to_string(), r["type"].as_u64().unwrap_or(0));
+        let fields = plain(&r["fields"].to_string());
+        let shown = r["level"].as_u64().is_some_and(|l| l <= 3);
+        match r["action"].as_str().unwrap() {
+            // the margin of an error is not Nix's
+            "msg" if shown => {
+                let words = plain(r["msg"].as_str().unwrap());
+                let words: Vec<&str> = words.split_whitespace().collect();
+                events.push(format!("msg {}: {}", r["level"], words.join(" ")));
+            }
+            "start" if shown => {
+                let text = plain(r["text"].as_str().unwrap());
+                events.push(format!("start {ty} {text:?} {fields}"));
+                types.insert(id, ty);
+            }
+            "stop" => events.extend(types.get(&id).map(|t| format!("stop {t}"))),
+            // how often the daemon counts is a matter of timing
+            "result" if [105, 106].contains(&ty) => {
+                if let Some(t) = types.get(&id) {
+                    let what = if ty == 106 {
+                        &r["fields"][0]
+                    } else {
+                        &Value::Null
+                    };
+                    counts.insert(format!("{t}/{ty}/{what}"), fields);
+                }
+            }
+            "result" => events.extend(types.get(&id).map(|t| format!("{t}/{ty} {fields}"))),
+            _ => {}
+        }
+    }
+    events.extend(counts.iter().map(|(k, v)| format!("{k} {v}")));
+    events
+}
+
+/// The plan, the builds, the copies, the counts and the errors of a build
+/// are Nix's, record by record.
+#[test]
+fn a_build_is_followed_as_nixs_is() {
+    let cache = tempfile::tempdir().unwrap();
+    let url = format!("file://{}", cache.path().display());
+    let s = store!(
+        ("substituters", url.as_str()),
+        ("require-sigs", "false"),
+        // the cache gets the path after the daemon asked for it
+        ("narinfo-cache-negative-ttl", "0"),
+    );
+    let f = Farm::new(&s);
+    let mut c = Checks::default();
+    // on macOS the daemon loses the lines of a builder that exits right after it
+    // printed them
+    let stay = |args: &str| {
+        args.replace(
+            "@STAY@",
+            "i=0; while [ $i -lt 100000 ]; do i=$((i+1)); done",
+        )
+    };
+    let log = r#"args = [ "-c" "echo '@nix { \"action\": \"setPhase\", \"phase\": \"buildPhase\" }' >&$NIX_LOG_FD; echo a line; @STAY@; echo x > $out" ];"#;
+    let fail = r#"args = [ "-c" "echo boom; @STAY@; exit 3" ];"#;
+    let hash = r#"args = [ "-c" "echo hi > $out" ]; outputHashMode = "flat"; outputHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";"#;
+    for (label, dep, top, fetched, code, want) in [
+        (
+            "two builds",
+            log,
+            log,
+            false,
+            0,
+            "these 2 derivations will be built:",
+        ),
+        (
+            "a failed build",
+            log,
+            fail,
+            false,
+            1,
+            "failed with exit code 3",
+        ),
+        (
+            "a failed dependency",
+            fail,
+            log,
+            false,
+            1,
+            "1 dependency failed",
+        ),
+        ("a hash mismatch", hash, log, false, 1, "hash mismatch"),
+        (
+            "a substituted dependency",
+            log,
+            log,
+            true,
+            0,
+            "this path will be fetched (",
+        ),
+    ] {
+        let run = |mut cmd: Command, who: &str| {
+            let name = format!("{}-{who}", label.replace(' ', "-"));
+            let dep = drv(&format!("dep-{name}"), &stay(dep));
+            let e = expr(
+                &s,
+                &format!("{name}.nix"),
+                &drv(&name, &format!("dep = {dep}; {}", stay(top))),
+            );
+            if fetched {
+                let dep = expr(&s, &format!("dep-{name}.nix"), &dep);
+                let nix = |args: &[&str]| stdout(&iets_e2e::hermetic::ok(s.nix("nix").args(args)));
+                let path = nix(&["build", "--no-link", "--print-out-paths", "--expr", &dep]);
+                nix(&["copy", "--to", &url, &path]);
+                // the daemon lets no client ignore a root
+                let mut rm = s.nix("nix");
+                rm.env("NIX_REMOTE", "local")
+                    .args(["store", "delete", "--ignore-liveness", &path]);
+                iets_e2e::hermetic::ok(&mut rm);
+            }
+            let o = cmd
+                .args(["build", "--no-link", "--print-build-logs"])
+                .args(["--log-format", "internal-json", "--expr", &e])
+                .output()
+                .unwrap();
+            let o = online(o);
+            (followed(&s, &stderr(&o), who), o.status.code())
+        };
+        let (real, ours) = (run(f.real("nix"), "real"), run(f.ours("nix"), "ours"));
+        c.check(
+            label,
+            real == ours && real.1 == Some(code) && real.0.iter().any(|e| e.contains(want)),
+            format!("real {real:#?}\n  ours {ours:#?}"),
+        );
+    }
+}
+
 /// `--no-out-link` and `--no-link` ask for no symlink. Nix then lets the
 /// output go, and iets keeps a root in its roots store instead.
 #[test]
@@ -648,15 +795,23 @@ fn dry_run_and_json_log_path() {
         .args(["-E", &act(&s, 1)])
         .output()
         .unwrap();
-    let n = fs::read_to_string(&jl)
+    let recs: Vec<Value> = fs::read_to_string(&jl)
         .unwrap_or_default()
         .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let n = (recs.iter())
         .filter(|r| r["action"] == "start" && r["type"] == 105)
         .count();
     c.check(
         "json-log-path gets a build's activity records, stderr stays text",
         jb.status.success() && n == 2 && !stderr(&jb).contains("@nix"),
+        stderr(&jb),
+    );
+    let plan = "these 2 derivations will be built:";
+    c.check(
+        "json-log-path gets the plan, stderr does not",
+        recs.iter().any(|r| r["msg"] == plan) && !stderr(&jb).contains(plan),
         stderr(&jb),
     );
 }

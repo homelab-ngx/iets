@@ -15,6 +15,7 @@ use crate::builtins::derivation::DrvInfo;
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::eval::Evaluator;
+use crate::log;
 use crate::provenance::Provenance;
 use crate::remote::plan;
 use crate::remote::worker::Missing;
@@ -23,6 +24,8 @@ use crate::store::locate::locate_in_store;
 use crate::store::path::StorePath;
 use crate::store::source::SourceOrigin;
 use crate::syntax::symbol::FxHashMap;
+
+use super::render;
 
 // What `Dispatch::open` takes, so a caller above this line can name it all
 // without reaching past the api (tests/layering.rs).
@@ -298,11 +301,18 @@ impl Dispatch {
         &self.plan
     }
 
-    /// Uploads what `batch` needs and builds it in one op.
+    /// Uploads what `batch` needs and builds it in one op. The records get
+    /// the plan first, as Nix prints it (shared.cc:printMissing).
     pub fn submit(&mut self, batch: Vec<Target>) -> Result<Vec<Outcome>> {
         let locate = |paths: &[StorePath]| locate_in_store(paths, &self.overrides);
         let mut up = PlanUpload::new(&self.plan, &locate);
-        self.d.submit(&mut up, batch)
+        let announce = |m: &Missing| {
+            for l in render::Missing::of(m, &self.plan).lines() {
+                log::info_record(&l);
+            }
+        };
+        let announce: Option<&dyn Fn(&Missing)> = log::recording().then_some(&announce);
+        self.d.submit_announced(&mut up, batch, announce)
     }
 
     /// `--no-build`: register the closure and stop.

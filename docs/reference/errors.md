@@ -207,10 +207,16 @@ The type numbers are Nix's `ActivityType` and `ResultType`
 A worker-protocol daemon sends its activities during a build, and iets
 passes each one on with an id of this process. iets's own uploads are one
 `copying N paths` activity (type 103) with a `copying path` activity (type
-100) per path, as `nix copy` shows them. With `grpc://` there is no daemon
-stream, so iets writes the records itself. `iets eval` and `iets build` wrap
-the evaluation in one type 0 activity at level 4, `evaluating 'FILE' -A
-ATTR`. `docs/reference/divergences.md` lists where they differ from Nix.
+100) per path, as `nix copy` shows them. Under a Nix name both have type 0.
+With `grpc://` there is no daemon stream, so iets writes the records itself.
+`iets eval` and `iets build` wrap the evaluation in one type 0 activity at
+level 4, `evaluating 'FILE' -A ATTR`. `docs/reference/divergences.md` lists
+where they differ from Nix.
+
+Before a build starts, the plan goes out as level-3 messages, with the text
+that `nix build` prints (`these 2 derivations will be built:`, then one
+message per path). A build with nothing to do has none, and
+`docs/reference/divergences.md` lists the other builds without one.
 
 An id has Nix's form: the pid in the high 32 bits and a counter below.
 These records go out only under `internal-json` or with a `json-log-path`,

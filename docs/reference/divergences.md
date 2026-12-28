@@ -1013,12 +1013,19 @@ things differ from Nix 2.36:
   `docs/reference/errors.md`) have Nix's shape, and nix-output-monitor reads
   them. What differs:
   - Ids are new ids of the iets process; Nix passes the daemon's ids on.
-  - iets doesn't send `QueryMissing`, so there is no `querying info about
-    missing paths` activity and no `these N derivations will be built:`
-    text. `iets build --dry-run` prints the plan.
+  - Nix prints the plan of a build (`these N derivations will be built:`) in
+    every format. iets puts it in the records only, and asks the daemon for
+    it (`QueryMissing`) only then. `iets build --dry-run` prints it as text.
+    `nix develop`, `nix-shell`, the builds of import from derivation and a
+    `grpc://` builder give no plan. `--quiet` and `print-missing` don't take
+    it out of the records.
   - Nix writes the `.drv` files during evaluation with no activity. iets
     uploads them before the build, under `copying N paths` activities, and
-    reports paths only.
+    reports paths only. Under a Nix name these activities have type 0 and
+    level 4, so that a program that counts copies (types 100 and 103) counts
+    the ones Nix makes, and a pipe gets no `copying …...` line for them.
+  - A line the daemon sends outside any activity has the level of its prefix
+    (`warning:` 1, no prefix 3). Nix gives each one level 0.
   - Under `internal-json` the build renderer's lines aren't put out; the
     records carry them.
   - With a `grpc://` builder iets makes the records itself.
