@@ -6,6 +6,8 @@ use iets_e2e::{e2e, store};
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use e2e::{Store, code, json, ok, stderr, stdout};
@@ -457,10 +459,9 @@ fn flake_lock_refuses() {
 /// A local source outside the store belongs to the current user.
 #[test]
 fn local_sources_must_belong_to_the_current_user() {
-    use std::os::unix::fs::MetadataExt;
     let s = store!();
     let mine = fs::metadata(s.dir()).unwrap().uid();
-    if !std::path::Path::new("/nix/store").is_dir() || fs::metadata("/").unwrap().uid() == mine {
+    if !Path::new("/nix/store").is_dir() || fs::metadata("/").unwrap().uid() == mine {
         return;
     }
     let out = s
@@ -496,7 +497,6 @@ fn local_sources_must_belong_to_the_current_user() {
 #[cfg(unix)]
 #[test]
 fn flake_lock_keeps_the_mode() {
-    use std::os::unix::fs::PermissionsExt;
     let s = store!();
     s.write("dep/flake.nix", "{ outputs = _: { }; }");
     let flake = |name: &str| {
@@ -505,7 +505,7 @@ fn flake_lock_keeps_the_mode() {
         s.write("root/flake.nix", &text);
     };
     let path = s.dir().join("root/flake.lock");
-    let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     flake("a");
     ok(s.iets().args(["flake", "lock", "./root"]));
     assert_eq!(mode(&path), mode(&s.dir().join("root/flake.nix")));

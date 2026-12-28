@@ -2,21 +2,25 @@
 //! prefetch must agree on both the tree and its fetcher attributes.
 
 use super::*;
+use crate::api::{abs_pathbuf, cwd, flake_ref};
 use crate::eval::EvalConfig;
+use crate::fetch::git::git as run_git;
+use crate::fetch::http;
 use crate::source::{Attrs, Tree, str_attr};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
+use std::fmt::Display;
 use std::fs;
 use std::io::Write;
 
 const POS: Pos = Pos::NONE;
 
-fn error(e: impl std::fmt::Display) -> Box<EvalError> {
+fn error(e: impl Display) -> Box<EvalError> {
     EvalError::boxed(ErrorKind::Eval, e.to_string(), POS)
 }
 
 /// What only Nix does, so that classic mode falls back.
-fn unsupported(e: impl std::fmt::Display) -> Box<EvalError> {
+fn unsupported(e: impl Display) -> Box<EvalError> {
     EvalError::boxed(ErrorKind::Unsupported, e.to_string(), POS)
 }
 
@@ -52,8 +56,7 @@ pub fn prefetch(ev: &mut Evaluator, arg: &str) -> EvalResult<Json> {
         } else {
             path.to_string()
         };
-        let path = sys::fs::canonicalize(&crate::api::abs_pathbuf(&path, &crate::api::cwd()))
-            .map_err(error)?;
+        let path = sys::fs::canonicalize(&abs_pathbuf(&path, &cwd())).map_err(error)?;
         owned(&path)?;
         if p.bare
             && let Some((scm, root)) = source::scm::detect(&path)
@@ -100,7 +103,7 @@ fn resolve(ev: &mut Evaluator, mut a: Attrs, local: bool) -> EvalResult<Tree> {
     let path = match ty {
         "path" => str_attr(&a, "path").map(str::to_string),
         "git" => fetch_git::local_git_path(url),
-        "tarball" | "file" => crate::fetch::http::local_path(url),
+        "tarball" | "file" => http::local_path(url),
         _ => None,
     };
     if let Some(path) = &path {
@@ -133,7 +136,7 @@ fn resolve(ev: &mut Evaluator, mut a: Attrs, local: bool) -> EvalResult<Tree> {
                 && let Some(path) = path
             {
                 let root = sys::path_from_internal(path.as_bytes());
-                let (ok, name) = crate::fetch::git::git(&root, &["symbolic-ref", "-q", "HEAD"]);
+                let (ok, name) = run_git(&root, &["symbolic-ref", "-q", "HEAD"]);
                 if ok {
                     t.attrs.insert("ref".into(), AttrVal::Str(name));
                 }
@@ -559,7 +562,7 @@ fn store_dirs(tree: &Tree) -> (Vec<u8>, Vec<u8>) {
 
 /// Write only after the new graph is complete and every follows path resolves.
 pub fn write_lock(ev: &mut Evaluator, arg: &str) -> EvalResult<()> {
-    let fr = crate::api::flake_ref(arg, &crate::api::cwd()).map_err(|e| eval_error(e, POS))?;
+    let fr = flake_ref(arg, &cwd()).map_err(|e| eval_error(e, POS))?;
     if !fr.attr.is_empty() || matches!(fr.source, SourceRef::Commit { .. }) {
         return Err(error("flake lock needs a local working directory"));
     }

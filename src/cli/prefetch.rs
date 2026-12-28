@@ -7,7 +7,7 @@
 //! write a local flake's lock file.
 
 use crate::api::flake;
-use crate::cli::{Error, Evaluator, help, plumbing, render};
+use crate::cli::{Error, Evaluator, help, plumbing, render, report};
 use crate::config::Config;
 use crate::env::Env;
 use crate::session::{Session, exit};
@@ -61,7 +61,7 @@ pub(super) fn classic_lock(argv: &[String]) -> bool {
 pub fn flake(argv: &[String]) -> i32 {
     match run_flake(argv) {
         Ok(()) => 0,
-        Err(b) => crate::cli::report(&b.0, &b.1),
+        Err(b) => report(&b.0, &b.1),
     }
 }
 
