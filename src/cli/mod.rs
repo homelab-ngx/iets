@@ -138,9 +138,11 @@ pub fn cache_flag(a: &mut EvalArgs, s: &str, mut next: impl FnMut() -> String) -
     true
 }
 
-pub fn parse_eval_args(argv: &[String]) -> EvalArgs {
+/// `applied`: the store settings that the command's own builds get.
+pub fn parse_eval_args(argv: &[String], applied: &[&str]) -> EvalArgs {
     let (a, overrides) = parse_eval_args_with_overrides(argv);
-    config::Config::load_native(&overrides).unwrap_or_else(|e| session::exit(e.report()));
+    config::Config::load_native_with(&overrides, applied)
+        .unwrap_or_else(|e| session::exit(e.report()));
     a
 }
 

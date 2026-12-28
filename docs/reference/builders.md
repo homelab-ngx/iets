@@ -112,10 +112,11 @@ from nix.conf, `$NIX_CONFIG` and `--option`:
 | keep-failed, try-fallback, max-silent-time | the setting, else 0 |
 | substitutes | the `substitute` setting, else on |
 | build verbosity | `lvlVomit`, so builder output arrives as results attributed to their build activity |
-| the override map | classic mode: every other store setting you set outside the system nix.conf (`docs/reference/settings.md`); `iets build`: empty |
+| the override map | classic mode: every other store setting you set outside the system nix.conf (`docs/reference/settings.md`); `iets build`: `build-dir` alone, if you set it there |
 
 iets's other commands (`eval-jobs`, `print-dev-env`) send the defaults of
-this table and an empty override map.
+this table and an empty override map. The builds of their imports get what
+`iets build` sends.
 
 Over `ssh-ng://`, iets sends no `SetOptions`, as Nix's `SSHStore` does
 (ssh-store.cc). The remote daemon's own settings apply. nixbuild.net

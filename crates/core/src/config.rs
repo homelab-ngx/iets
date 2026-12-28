@@ -392,6 +392,10 @@ const SET_OPTIONS_FIELDS: &[&str] = &[
     "substitute",
 ];
 
+/// The settings of the override map that native commands send too. It is
+/// where the daemon builds, and changes nothing that the daemon trusts.
+pub const NATIVE_OVERRIDES: &[&str] = &["build-dir"];
+
 /// The store settings iets's own fetcher reads as well (`fetch::http`): every
 /// command evaluates, so it applies them whatever its store takes.
 const FETCHER_READS: &[&str] = &["connect-timeout", "stalled-download-timeout", "netrc-file"];
@@ -405,11 +409,12 @@ pub fn note_ssh(overrides: &[(String, String)]) {
 }
 
 /// `note_unsent` for `iets build` over the worker protocol: it sends the
-/// fields of `SetOptions` and no override map.
+/// fields of `SetOptions` and `NATIVE_OVERRIDES`.
 pub fn note_unsent_overrides(overrides: &[(String, String)]) {
-    let why =
-        "'iets build' sends the daemon only the fields of SetOptions; classic mode sends the rest";
-    note_unsent(overrides, SET_OPTIONS_FIELDS, why);
+    let why = "'iets build' sends the daemon only the fields of SetOptions and build-dir; \
+               classic mode sends the rest";
+    let applied = [SET_OPTIONS_FIELDS, NATIVE_OVERRIDES].concat();
+    note_unsent(overrides, &applied, why);
     ignored::flush();
 }
 
@@ -516,9 +521,10 @@ impl Config {
         on
     }
 
-    /// `load` for native commands that apply no store settings.
+    /// `load` for native commands that build nothing but imports, which get
+    /// `NATIVE_OVERRIDES`.
     pub fn load_native(overrides: &[(String, String)]) -> Result<Config> {
-        Self::load_native_with(overrides, &[])
+        Self::load_native_with(overrides, NATIVE_OVERRIDES)
     }
 
     /// A native command may use a setting locally without sending it to the daemon.
@@ -612,6 +618,13 @@ impl Config {
             (name, self.settings[n].clone())
         };
         self.overridden.iter().filter(sent).map(pair).collect()
+    }
+
+    /// The part of `forwarded` that native commands send.
+    pub fn forwarded_native(&self) -> Vec<(String, String)> {
+        let mut sent = self.forwarded();
+        sent.retain(|(n, _)| NATIVE_OVERRIDES.contains(&n.as_str()));
+        sent
     }
 
     /// `name` was set outside `$NIX_CONF_DIR/nix.conf`: a user file,
@@ -932,6 +945,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_native_command_sends_the_build_dir_and_no_trust() {
+        let mut c = from_str("build-dir = /sys\n", "t").unwrap();
+        c.overridden.clear();
+        assert!(c.forwarded_native().is_empty());
+        c.set("extra-substituters", "https://me");
+        c.set("trusted-public-keys", "k:1");
+        c.set("sandbox", "false");
+        c.set("build-dir", "/ram");
+        let sent = [("build-dir".to_string(), "/ram".to_string())];
+        assert_eq!(c.forwarded_native(), sent);
+    }
+
     /// A `grpc://` builder gets the build limits with each request, so only
     /// the other store settings are noted.
     #[test]
@@ -950,8 +976,8 @@ mod tests {
         }
     }
 
-    /// iets's own fetcher reads these, so a command that sends a daemon
-    /// nothing does not call them ignored.
+    /// iets's own fetcher reads these, and an import builds in `build-dir`,
+    /// so a command that sends a daemon nothing else does not call them ignored.
     #[test]
     fn a_native_command_applies_what_its_fetcher_reads() {
         let session = Session::with_env(Env::isolated());
@@ -960,6 +986,7 @@ mod tests {
         let read = [
             o("netrc-file", "/run/netrc"),
             o("connect-timeout", "5"),
+            o("build-dir", "/ram"),
             o("keep-outputs", "true"),
         ];
         Config::load_native(&read).unwrap();

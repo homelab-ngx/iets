@@ -512,6 +512,58 @@ fn the_daemon_gets_the_build_settings() {
     assert!(stderr(&bad).contains("'max-jobs'"), "{}", stderr(&bad));
 }
 
+/// `build-dir` reaches the daemon from `--option` and from `$NIX_CONFIG`, for
+/// the build and for an import that the evaluation builds.
+#[test]
+fn the_daemon_builds_in_the_build_dir() {
+    let s = store!();
+    let file = s.write(
+        "build-dir.nix",
+        r#"{ name }:
+let
+  top = name: args: derivation ({ inherit name; system = "@SYSTEM@"; builder = "@SHELL@"; args = [ "-c" "echo $NIX_BUILD_TOP $imported > $out" ]; } // args);
+in
+top name { imported = builtins.readFile (top "${name}-import" { }); }"#,
+    );
+    let build = |name: &str, args: &[&str], conf: &str| {
+        let o = s
+            .iets()
+            .env("NIX_CONFIG", conf)
+            .args(["build", "--builder", "daemon", "--no-tracing-cache"])
+            .args(["--argstr", "name", name])
+            .args(args)
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", stderr(&o));
+        assert!(!stderr(&o).contains("is ignored"), "{}", stderr(&o));
+        let out = s
+            .store_dir()
+            .join(Path::new(&stdout(&o)).file_name().unwrap());
+        let tops = fs::read_to_string(out).unwrap();
+        let tops: Vec<String> = tops.split_whitespace().map(String::from).collect();
+        assert_eq!(tops.len(), 2, "{tops:?}");
+        tops
+    };
+    let dir = |name: &str| {
+        let d = s.dir().join(name);
+        fs::create_dir(&d).unwrap();
+        d.to_str().unwrap().to_string()
+    };
+    let (flag, conf) = (dir("scratch-flag"), dir("scratch-conf"));
+    let setting = format!("build-dir = {conf}");
+
+    for top in build("unset", &[], "") {
+        assert!(!top.contains("/scratch-"), "{top}");
+    }
+    for top in build("conf", &[], &setting) {
+        assert!(top.starts_with(&format!("{conf}/")), "{top}");
+    }
+    for top in build("flag", &["--option", "build-dir", &flag], &setting) {
+        assert!(top.starts_with(&format!("{flag}/")), "{top}");
+    }
+}
+
 /// What a connection was told is valid stays valid until it closes.
 #[test]
 fn a_queried_path_is_rooted_until_the_connection_closes() {

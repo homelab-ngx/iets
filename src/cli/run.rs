@@ -13,7 +13,7 @@ use crate::cli::{self, classic::nix, help};
 use crate::env::Env;
 use crate::error::Error;
 use crate::session::{self, Exit, Session, exit};
-use crate::{log, profile, settings};
+use crate::{config, log, profile, settings};
 
 pub fn classic_name(argv0: &OsStr) -> Option<String> {
     let base = Path::new(argv0).file_name()?.to_str()?.to_string();
@@ -218,7 +218,7 @@ fn command(argv: Vec<String>, classic: Option<String>) -> i32 {
             "search" => cli::search::cmd_search(&rest),
             "lint" => cli::cmd_lint(&rest),
             "parse" => cli::parse::main(&rest),
-            _ => cli::eval::run_eval(cli::parse_eval_args(&rest)),
+            _ => cli::eval::run_eval(cli::parse_eval_args(&rest, config::NATIVE_OVERRIDES)),
         }),
     }
 }
