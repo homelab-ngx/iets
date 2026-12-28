@@ -51,7 +51,7 @@ const REACHES: &[(&str, &[&str])] = &[
         "src/cli/devenv.rs",
         &["build", "devenv", "eval", "remote", "store", "trace"],
     ),
-    ("src/cli/diff.rs", &["remote", "store"]),
+    ("src/cli/diff.rs", &["store"]),
     ("src/cli/eval.rs", &["eval", "trace"]),
     ("src/cli/jobs.rs", &["eval", "jobs", "remote"]),
     ("src/cli/mod.rs", &["eval", "parallel", "trace"]),

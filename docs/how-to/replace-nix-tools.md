@@ -10,6 +10,7 @@ of that in one binary. Here is what to type instead of each.
 | `nix-diff` | `iets diff` |
 | `nvd`, `nix store diff-closures` | `iets diff --closure` |
 | `nurl`, `nix-prefetch`, `nix-prefetch-url` | `iets prefetch` |
+| `nix-store --query --deriver`, `--requisites` | `iets store query` |
 | `nix-fast-build` | `iets build .#checks` |
 | `nix-eval-jobs` | `iets eval-jobs` |
 | nix-direnv's `use flake` | `iets print-dev-env` |

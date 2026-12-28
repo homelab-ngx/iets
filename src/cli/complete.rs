@@ -154,6 +154,10 @@ pub fn complete(words: &[String]) -> (Candidates, u8) {
             ];
             return (pairs(cur, subs), NO_FILES);
         }
+        ("store", None) => {
+            let subs = [("query", "print the deriver or the closure of a path")];
+            return (pairs(cur, subs), NO_FILES);
+        }
         ("lint", None) => return (pairs(cur, [("list", "print the lint registry")]), NO_FILES),
         ("flake", None) => {
             let subs = [

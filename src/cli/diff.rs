@@ -7,11 +7,11 @@ use std::sync::Arc;
 use crate::api::flake;
 use crate::api::installable::drv_roots;
 use crate::api::render::Closure;
+use crate::api::store::Store;
 use crate::cli::help::{arg_error, each_arg, unknown_flag};
 use crate::cli::{self, EvalArgs, EvalFlags, Input, Run, eval_flag, evaluate, render, report};
 use crate::config;
 use crate::error::{Error, Result};
-use crate::remote::worker::{Connection, Transport};
 use crate::store::drv::{Derivation, DrvError, DrvLoader, load_derivation_from_store};
 use crate::store::drvdiff;
 use crate::store::path::{self, StorePath};
@@ -197,14 +197,8 @@ fn resolve(sides: Vec<Side>) -> result::Result<(Aterms, Vec<StorePath>), i32> {
 fn closure_diff(o: &Opts, load: &mut DrvLoader<'_>, a: &StorePath, b: &StorePath) -> Result<i32> {
     // the closure is read where the outputs are, so this is the local daemon
     // and not the `builder` setting
-    let url = o.builder.as_deref().unwrap_or("daemon");
-    let Some(t) = Transport::parse(url) else {
-        return Err(Error::Usage(format!(
-            "unsupported store '{url}': expected daemon, unix:///path or ssh-ng://[user@]host"
-        )));
-    };
-    let mut conn = Connection::open(&t, &mut |_| {})?;
-    let (ca, cb) = (closure(&mut conn, load, a)?, closure(&mut conn, load, b)?);
+    let mut store = Store::open(o.builder.as_deref().unwrap_or("daemon"))?;
+    let (ca, cb) = (closure(&mut store, load, a)?, closure(&mut store, load, b)?);
     let c = Closure::of(&a.to_string(), &b.to_string(), &ca, &cb);
     render::emit(&c, o.json);
     Ok(i32::from(!c.is_empty()))
@@ -213,41 +207,31 @@ fn closure_diff(o: &Opts, load: &mut DrvLoader<'_>, a: &StorePath, b: &StorePath
 /// The versions of each package name in the closure of `p`, or of every
 /// output of `p` when it is a derivation.
 fn closure(
-    conn: &mut Connection,
+    store: &mut Store,
     load: &mut DrvLoader<'_>,
     p: &StorePath,
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
-    let mut todo: Vec<String> = if p.is_derivation() {
+    let roots: Vec<StorePath> = if p.is_derivation() {
         let drv = load(p)?;
         let outs = (drv.outputs.iter()).map(|(name, out)| out.path(&drv.name, name));
         outs.collect::<result::Result<Vec<_>, _>>()?
             .into_iter()
             .flatten()
-            .map(|sp| sp.to_string())
             .collect()
     } else {
-        vec![p.to_string()]
+        vec![p.clone()]
     };
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut by_name: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    while let Some(path) = todo.pop() {
-        if !seen.insert(path.clone()) {
-            continue;
+    let paths = store.requisites(roots, false).map_err(|e| match e {
+        // only a derivation says how to make what is missing
+        Error::Store(_) if p.is_derivation() => {
+            Error::Hint(e.into(), format!("build it first: iets build {p}"))
         }
-        let Some(info) = conn.query_path_info(&path, &mut |_| {})? else {
-            let e = Error::Store(format!("'{path}' is not in the store"));
-            // nothing says what makes an output given by its path
-            if !p.is_derivation() {
-                return Err(e);
-            }
-            return Err(Error::Hint(
-                e.into(),
-                format!("build it first: iets build {p}"),
-            ));
-        };
-        let (n, v) = name_version(base_name(&path));
+        e => e,
+    })?;
+    let mut by_name: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for path in &paths {
+        let (n, v) = name_version(path.base_name());
         by_name.entry(n.into()).or_default().insert(v.into());
-        todo.extend(info.references.into_iter().filter(|r| !seen.contains(r)));
     }
     Ok(by_name)
 }
