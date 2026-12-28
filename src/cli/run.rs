@@ -126,6 +126,11 @@ pub fn dispatch(session: &Session, mut argv: Vec<String>, classic: Option<String
         }
         (classic, _) => (classic, argv),
     };
+    let argv = if classic.is_none() {
+        strip_experimental_features(argv)
+    } else {
+        argv
+    };
     // the escape hatch needs nothing else of iets, not even the settings
     // file: a broken setting is one reason to want the real nix
     if let Some(name) = &classic {
@@ -155,6 +160,20 @@ pub fn dispatch(session: &Session, mut argv: Vec<String>, classic: Option<String
     let code = command(argv, classic);
     session.profile.write();
     code
+}
+
+/// Native commands accept Nix's feature flags before the command word too:
+/// every feature anything here needs is always on.
+fn strip_experimental_features(mut argv: Vec<String>) -> Vec<String> {
+    while argv.len() >= 2
+        && matches!(
+            argv[0].as_str(),
+            "--extra-experimental-features" | "--experimental-features"
+        )
+    {
+        argv.drain(..2);
+    }
+    argv
 }
 
 fn command(argv: Vec<String>, classic: Option<String>) -> i32 {

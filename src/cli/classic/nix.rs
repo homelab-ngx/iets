@@ -111,6 +111,34 @@ pub fn main(argv: &[String]) -> i32 {
             rest.remove(k);
             prefetch_inputs_main(argv, &rest)
         }
+        "flake"
+            if rest
+                .get(k)
+                .is_some_and(|s| matches!(s.as_str(), "metadata" | "archive"))
+                && rest
+                    .get(k + 1..)
+                    .is_some_and(|a| a.iter().any(|s| s == "--json")) =>
+        {
+            let mut args = rest[k..].to_vec();
+            let mut i = 0;
+            while i < k {
+                match rest[i].as_str() {
+                    "--extra-experimental-features" | "--experimental-features" => {
+                        if i + 1 >= k {
+                            fallback(NAME, argv, "'flake' flag needs a value");
+                        }
+                        i += 2;
+                    }
+                    "--impure" | "--no-pure-eval" => {
+                        args.push("--impure".into());
+                        i += 1;
+                    }
+                    "--pure-eval" => i += 1,
+                    _ => fallback(NAME, argv, "flag before 'flake' is not implemented"),
+                }
+            }
+            cli::flake::inspect(&args)
+        }
         s => fallback(NAME, argv, &format!("subcommand '{s}'")),
     }
 }

@@ -2391,6 +2391,33 @@ fn inspect_locked_wrapper() {
 }
 
 #[test]
+fn metadata_takes_the_consumer_command_line() {
+    let Some(f) = F::new() else { return };
+    let root = f.w("consumer");
+    f.s.write("consumer/flake.nix", "{ outputs = _: {}; }");
+    let reference = format!("path:{root}");
+    let args = [
+        "--extra-experimental-features",
+        "nix-command flakes",
+        "flake",
+        "metadata",
+        "--json",
+        "--no-write-lock-file",
+        "--",
+        &reference,
+    ];
+    let native = ok(f.iets().envs(f.no_nix()).args(args));
+    let classic = ok(e2e::classic::Farm::new(&f.s).ours("nix").args(args));
+    let reference = ok(f.s.nix("nix").args(args));
+    let native: Value = serde_json::from_slice(&native.stdout).unwrap();
+    let classic: Value = serde_json::from_slice(&classic.stdout).unwrap();
+    let expected: Value = serde_json::from_slice(&reference.stdout).unwrap();
+    assert_eq!(native, classic);
+    assert_eq!(native["locks"], expected["locks"]);
+    assert_eq!(native["path"], expected["path"]);
+}
+
+#[test]
 fn archive_accepts_a_shared_lock_node() {
     let Some(f) = F::new() else { return };
     let root = f.w("shared");
