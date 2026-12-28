@@ -617,8 +617,8 @@ lock that only a full lock computation finds:
 
 - a `follows` that an input's own `flake.nix` no longer declares;
 - a lock entry for an input `flake.nix` no longer declares;
-- an input given as a path value (`url = ./sub`), as attributes
-  (`type = "github"`), or as a url iets cannot parse.
+- a path value outside the declaring flake's directory (`url = ../lib`),
+  or a URL or set of input attributes iets cannot parse.
 
 nix-conformance's `flake/fail-*` cases refuse the stale locks the root's
 `flake.nix` can show.

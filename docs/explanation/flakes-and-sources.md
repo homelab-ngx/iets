@@ -81,9 +81,11 @@ root needs a `narHash`, or must be a relative `path:` input, and every input
 the `flake.nix` declares needs a lock entry. Otherwise the run says
 `flake.lock missing or incomplete, run nix flake lock`. A flake that declares
 no inputs needs no lock file, as in Nix. iets has no registry and
-no locking in memory. Only `iets flake lock` writes a lock, so if you change an
-input's URL in `flake.nix` and don't lock again, iets doesn't notice. The
-lock wins.
+no locking in memory. Only `iets flake lock` writes a lock. It checks the
+root's input URLs against the lock, including path literals like
+`url = ./sub`. If you change one, run `iets flake lock` before building
+again. See [A stale `flake.lock`](../reference/divergences.md#a-stale-flakelock)
+for the limits of this check.
 
 ## The root flake
 
