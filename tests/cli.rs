@@ -130,6 +130,7 @@ fn help_and_version_go_to_stdout(bin: Iets) {
         &["search", "--impure", "--help"],
         &["cache", "gc", "--help"],
         &["lint", "--help"],
+        &["store", "query", "--help"],
         &["version"],
         &["--version"],
     ] {
@@ -285,6 +286,18 @@ fn an_unsupported_construct_has_its_own_exit_code(
 #[case::build_nothing(&["build"], "nothing to evaluate")]
 #[case::build_flag(&["build", "--what"], "unknown flag '--what'")]
 #[case::subcommand_typo(&["cache", "dunp"], "did you mean 'dump'?")]
+#[case::store_nothing(&["store"], "missing subcommand: query")]
+#[case::store_no_query(&["store", "query"], "store query needs --deriver or --requisites")]
+#[case::store_no_path(&["store", "query", "--deriver"], "store query needs a store PATH")]
+#[case::store_not_a_store_path(&["store", "query", "--deriver", "./result"], "./result")]
+#[case::store_two_queries(
+    &["store", "query", "--deriver", "--requisites"],
+    "--deriver and --requisites cannot be combined"
+)]
+#[case::store_outputs_of_a_deriver(
+    &["store", "query", "--deriver", "--include-outputs"],
+    "--include-outputs needs --requisites"
+)]
 fn a_bad_command_line_names_the_problem(bin: Iets, #[case] args: &[&str], #[case] want: &str) {
     let o = run(&bin, args);
     let err = stderr(&o);

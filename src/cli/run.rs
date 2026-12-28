@@ -236,6 +236,7 @@ fn command(argv: Vec<String>, classic: Option<String>) -> i32 {
             "flake" => cli::flake::main(&rest),
             "prefetch" => cli::prefetch::cmd_prefetch(&rest),
             "search" => cli::search::cmd_search(&rest),
+            "store" => cli::store::main(&rest),
             "lint" => cli::cmd_lint(&rest),
             "parse" => cli::parse::main(&rest),
             _ => cli::eval::run_eval(cli::parse_eval_args(&rest, config::NATIVE_OVERRIDES)),

@@ -23,6 +23,7 @@ pub mod prefetch;
 pub mod render;
 pub mod run;
 pub mod search;
+pub mod store;
 
 use help::{arg_error, each_arg};
 
