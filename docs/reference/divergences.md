@@ -891,7 +891,8 @@ These flags are not ignored:
 client and that iets has nothing for falls back in classic mode and
 gives one `ignored-setting` warning in iets's own commands. A store setting
 given to `eval-jobs` or `print-dev-env` with `--option` gives one too,
-because those commands send a daemon no settings. For `iets build`, the
+because those commands send a daemon no settings of their own; `build-dir`
+gives none with `eval-jobs`, whose imports build there. For `iets build`, the
 warning depends on the builder transport (`docs/reference/builders.md`).
 
 ### A flake's `nixConfig`

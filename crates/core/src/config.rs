@@ -521,9 +521,10 @@ impl Config {
         on
     }
 
-    /// `load` for native commands that apply no store settings.
+    /// `load` for native commands that build nothing but imports, which get
+    /// `NATIVE_OVERRIDES`.
     pub fn load_native(overrides: &[(String, String)]) -> Result<Config> {
-        Self::load_native_with(overrides, &[])
+        Self::load_native_with(overrides, NATIVE_OVERRIDES)
     }
 
     /// A native command may use a setting locally without sending it to the daemon.
@@ -975,8 +976,8 @@ mod tests {
         }
     }
 
-    /// iets's own fetcher reads these, so a command that sends a daemon
-    /// nothing does not call them ignored.
+    /// iets's own fetcher reads these, and an import builds in `build-dir`,
+    /// so a command that sends a daemon nothing else does not call them ignored.
     #[test]
     fn a_native_command_applies_what_its_fetcher_reads() {
         let session = Session::with_env(Env::isolated());
@@ -985,6 +986,7 @@ mod tests {
         let read = [
             o("netrc-file", "/run/netrc"),
             o("connect-timeout", "5"),
+            o("build-dir", "/ram"),
             o("keep-outputs", "true"),
         ];
         Config::load_native(&read).unwrap();
