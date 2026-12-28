@@ -271,9 +271,9 @@ to a file can change the bytes that the expression reads.
 
 The key is computed from the command *before* evaluation: the build id, the
 subcommand, the expression, or the path of the file or the flake directory,
-the `--arg` pairs, `-A`, `--strict`, `--json`, `--raw`, the lint levels, the
-search path, `builtins.currentSystem`, `builtins.storeDir`, and the working
-directory only when a relative path literal can reach it. `--workers`,
+the `--arg` pairs, `-A`, `--strict`, `--json`, `--raw`, `--apply`, the lint
+levels, the search path, `builtins.currentSystem`, `builtins.storeDir`, and the
+working directory only when a relative path literal can reach it. `--workers`,
 `--builder`, `--timings` and `--dry-run` are not in the key: they do not
 change the answer.
 

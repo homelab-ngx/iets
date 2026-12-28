@@ -145,9 +145,23 @@ Evaluate and print the value. It takes the shared flags.
   is forced first, `--strict` or not, as `nix eval --json` does.
 - `--raw` turns the value into a string and prints the bytes with no
   quotes and no newline at the end.
+- `--apply EXPR` calls the function `EXPR` with the value and prints the
+  result instead, as `nix eval --apply` does. The value is evaluated first,
+  to its outermost constructor only, so `EXPR` decides what else is. The other
+  flags act on the result: `--json` prints the result as JSON. With several
+  `-A`, `EXPR` is called with each value. The last `--apply` wins. An `EXPR`
+  that is not a function is an evaluation error.
 - `--builder URL` sets where an import from derivation builds: `daemon`,
   `unix:///path`, `ssh-ng://[user@]host` or `grpc://host:port`. The
   default is the `builder` setting.
+
+```
+$ iets eval --json --apply 'p: { inherit (p) name system; }' .#hello
+{"name":"hello-2.12.3","system":"x86_64-linux"}
+$ iets eval -E '{ a = 1; b = 2; }' -A a -A b --apply 'x: x * 10'
+10
+20
+```
 
 Streams and exit codes:
 

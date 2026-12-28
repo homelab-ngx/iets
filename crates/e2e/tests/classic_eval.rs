@@ -713,6 +713,73 @@ fn nix_eval_of_a_flake() {
     );
 }
 
+/// `--apply` prints what Nix prints, on a flake, a file and an expression,
+/// and an error of the value or of the function has Nix's message.
+#[test]
+fn nix_eval_apply() {
+    let s = store!();
+    let f = Farm::new(&s);
+    let mut c = Checks::default();
+    let r = flake(&s, "apply");
+    let x = format!("{r}#x");
+    let set = format!("{r}#s");
+    let pkg = format!("{r}#pkg");
+    let multi = format!("{}/multi.nix", drvs(&s));
+    // only the attributes the function selects are forced
+    let versions = "p: builtins.listToAttrs (map (name: { inherit name; value = p.${name}.version or null; }) [ \"a\" \"b\" ])";
+    let lazy = "{ a = { version = \"1\"; src = throw \"src\"; }; b = { }; c = throw \"c\"; }";
+    for a in [
+        &["--apply", "x: x + \"!\"", &x][..],
+        &["--raw", "--apply", "x: x + \"!\"", &x],
+        &["--json", "--apply", "builtins.attrNames", "--", &set],
+        &[
+            "--json",
+            "--apply",
+            "p: { inherit (p) name drvPath; }",
+            &pkg,
+        ],
+        &["--apply", "p: p", &pkg],
+        &["-f", &multi, "--json", "--apply", "map (o: o)", "outputs"],
+        &["--json", "--apply", versions, "--expr", lazy],
+        &[
+            "--apply",
+            "x: { a = x; f = y: y; e = throw \"e\"; }",
+            "--expr",
+            "1",
+        ],
+        &["--apply", "x: 1", "--apply", "x: 2", "--expr", "1"],
+    ] {
+        let b = f.both("nix", &[&["eval"], a].concat());
+        let label = format!("nix eval {}", a.join(" "));
+        c.same(&label, &b);
+        c.check(
+            &format!("{label} is iets's own"),
+            !stderr(&b.ours).contains("falling back"),
+            stderr(&b.ours),
+        );
+    }
+    for (apply, value, want) in [
+        (
+            "2",
+            "1",
+            "attempt to call something which is not a function but an integer: 2",
+        ),
+        ("(", "1", "syntax error, unexpected end of file"),
+        ("x: throw \"f\"", "1", "f"),
+        // the value is forced before the function is parsed
+        ("(", "throw \"v\"", "v"),
+    ] {
+        let a = ["eval", "--log-format", "internal-json", "--apply", apply];
+        let b = f.both("nix", &[&a[..], &["--expr", value]].concat());
+        let label = format!("--apply '{apply}' on {value}");
+        c.same(&label, &b);
+        // the positions differ: iets has one for an error that Nix gives none
+        let msg = |o| err_record(&stderr(o)).0["raw_msg"].clone();
+        let (ours, real) = (msg(&b.ours), msg(&b.real));
+        c.check(&label, ours == want && real == want, show(&b));
+    }
+}
+
 /// `nix` is pure unless told otherwise, `--file` is impure, and the legacy
 /// names are impure.
 #[test]

@@ -64,6 +64,8 @@ pub(super) struct Nix {
     pub c: Common,
     json: bool,
     raw: bool,
+    /// `nix eval --apply`: the function to call with the value.
+    apply: Option<String>,
     pub expr: Option<String>,
     pub file: Option<String>,
     pub installables: Vec<String>,
@@ -144,10 +146,11 @@ pub fn global_flag(c: &mut Common, a: &mut Argv, s: &str) -> Result<bool, String
 
 fn parse_eval(argv: &[String]) -> Result<Nix, String> {
     let mut n = Nix::default();
-    n.parse(argv, |n, _, s| {
+    n.parse(argv, |n, a, s| {
         match s {
             "--json" => n.json = true,
             "--raw" => n.raw = true,
+            "--apply" => n.apply = Some(a.value(s)?),
             // build logs are always shown
             "-L" | "--print-build-logs" => {}
             _ => return Ok(false),
@@ -230,7 +233,7 @@ impl Nix {
 
     /// `ec` as one run of `subcommand` with its tracing cache. The key is
     /// what changes the answer: the installables, `--expr` or `--file`, the
-    /// `--arg`s, the search path, `pure-eval`, `--json` and `--raw`
+    /// `--arg`s, the search path, `pure-eval`, `--json`, `--raw` and `--apply`
     /// (`api::setup_cache_more` adds the system and the working directory).
     /// `strict` and `json` are the key fields a command without them is free
     /// to use. No other flag the parsers accept reaches the evaluator.
@@ -253,6 +256,7 @@ impl Nix {
         a.strict = strict;
         a.json = json;
         a.raw = self.raw;
+        a.apply = self.apply.clone();
         Run::on(ec).cached_more(&a, subcommand, more)
     }
 }
@@ -328,7 +332,12 @@ fn eval_run(ev: &mut Evaluator, n: &Nix) -> error::Result<Vec<u8>> {
     let v = resolve(ev, n, what, &cwd)?;
     // installables.cc: the installable's value is forced before printing,
     // so an error at the top level is reported instead of printed.
-    let v = ev.force(v)?;
+    let mut v = ev.force(v)?;
+    if let Some(e) = &n.apply {
+        let f = ev.eval_string(e, &cwd)?;
+        v = ev.apply(f, &[v], Pos::NONE)?;
+        v = ev.force(v)?;
+    }
     if n.raw {
         let mut ctx = Vec::new();
         let s = ev.coerce_to_string(
