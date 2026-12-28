@@ -47,7 +47,7 @@ pub struct Options {
     /// `timeout` in seconds; `0` is no limit. The daemon gets it with the
     /// overrides, a gRPC build with the request.
     pub build_timeout: u64,
-    /// The override map: `Config::forwarded`.
+    /// The override map: `Config::forwarded`, or `Config::forwarded_native`.
     pub overrides: Vec<(String, String)>,
 }
 
@@ -79,8 +79,8 @@ impl TryFrom<&Config> for Options {
 }
 
 impl Options {
-    /// Native builds send the fixed fields only. Classic mode also forwards
-    /// store overrides, which can change the keys and substituters a daemon trusts.
+    /// Native builds send the fixed fields and `build-dir`. Classic mode forwards
+    /// every store override, which can change the keys and substituters a daemon trusts.
     pub fn fields(c: &Config) -> Result<Options> {
         Ok(Options {
             max_jobs: c.max_jobs()?,
@@ -91,7 +91,7 @@ impl Options {
             try_fallback: c.bool("fallback")?.unwrap_or(false),
             max_silent_time: c.int("max-silent-time")?.unwrap_or(0),
             build_timeout: c.int("timeout")?.unwrap_or(0),
-            overrides: Vec::new(),
+            overrides: c.forwarded_native(),
         })
     }
 }

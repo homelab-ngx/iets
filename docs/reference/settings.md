@@ -354,8 +354,11 @@ list setting that only got `extra-` values goes as `extra-NAME`, which the
 daemon appends to its own value.
 
 Classic mode forwards that map. Over `daemon` and `unix://`, `iets build`
-sends only the fixed fields: the evaluation’s cache keys and substituters
-therefore do not change what the builder trusts. Other native commands
+sends the fixed fields and, from the map, only `build-dir`: the evaluation’s
+cache keys and substituters therefore do not change what the builder trusts.
+`build-dir` is where the daemon puts the build directories, for example a
+tmpfs. It holds for the builds of an import too, and the daemon takes it from
+a trusted user only. Other native commands
 use the default fields. A store setting supplied with `--option` gives
 an `ignored-setting` warning when the command cannot apply it to the builder.
 Settings from nix.conf and `$NIX_CONFIG` do not trigger this warning.
