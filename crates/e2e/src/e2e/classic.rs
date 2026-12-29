@@ -93,13 +93,15 @@ impl<'a> Farm<'a> {
 }
 
 /// `o` without the warning Nix prints when it finds no network, as in the
-/// build sandbox.
+/// build sandbox: a line of text, or a record of `--log-format internal-json`.
 pub fn online(mut o: Output) -> Output {
-    const W: &[u8] =
-        b"warning: you don't have Internet access; disabling some network-dependent features\n";
-    if let Some(i) = o.stderr.windows(W.len()).position(|w| w == W) {
-        o.stderr.drain(i..i + W.len());
-    }
+    const W: &[u8] = b"you don't have Internet access; disabling some network-dependent features";
+    let lines = o.stderr.split_inclusive(|b| *b == b'\n');
+    o.stderr = lines
+        .filter(|l| !l.windows(W.len()).any(|w| w == W))
+        .flatten()
+        .copied()
+        .collect();
     o
 }
 

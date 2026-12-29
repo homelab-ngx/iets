@@ -652,12 +652,15 @@ fn a_build_is_followed_as_nixs_is() {
                     .args(["store", "delete", "--ignore-liveness", &path]);
                 iets_e2e::hermetic::ok(&mut rm);
             }
-            let o = cmd
-                .args(["build", "--no-link", "--print-build-logs"])
-                .args(["--log-format", "internal-json", "--expr", &e])
-                .output()
-                .unwrap();
-            let o = online(o);
+            // Nix disables substitutes when it sees no network, as in a build
+            // sandbox, unless `substitute` is overridden on the command line.
+            let o = online(
+                cmd.args(["build", "--no-link", "--print-build-logs"])
+                    .args(["--option", "substitute", "true"])
+                    .args(["--log-format", "internal-json", "--expr", &e])
+                    .output()
+                    .unwrap(),
+            );
             (followed(&s, &stderr(&o), who), o.status.code())
         };
         let (real, ours) = (run(f.real("nix"), "real"), run(f.ours("nix"), "ours"));
