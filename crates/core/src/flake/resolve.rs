@@ -7,6 +7,7 @@ use crate::eval::EvalConfig;
 use crate::fetch::git::git as run_git;
 use crate::fetch::http;
 use crate::source::{Attrs, Tree, str_attr};
+use crate::store::path::StorePath;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -40,7 +41,7 @@ fn owned(path: &Path) -> EvalResult<()> {
     Ok(())
 }
 
-pub fn prefetch(ev: &mut Evaluator, arg: &str) -> EvalResult<Json> {
+fn prefetch_tree(ev: &mut Evaluator, arg: &str) -> EvalResult<Prefetched> {
     let mut p = flakeref::parse(arg).map_err(|e| eval_error(e, POS))?;
     if !p.fragment.is_empty() {
         return Err(error("flake prefetch takes a source without a fragment"));
@@ -89,10 +90,30 @@ pub fn prefetch(ev: &mut Evaluator, arg: &str) -> EvalResult<Json> {
         p.input.insert("dir".into(), AttrVal::Str(p.dir));
     }
     let tree = resolve(ev, p.input.clone(), true)?;
-    Ok(json!({
+    let hash = str_attr(&tree.attrs, "narHash").map(str::to_owned);
+    let store_path = tree.path.to_full_string();
+    let json = json!({
         "original": p.input, "locked": tree.attrs,
-        "hash": str_attr(&tree.attrs, "narHash"), "storePath": tree.path.to_full_string()
-    }))
+        "hash": hash, "storePath": store_path
+    });
+    Ok(Prefetched {
+        json,
+        path: tree.path,
+    })
+}
+
+/// A prefetched tree: its JSON result and the store path it names.
+pub struct Prefetched {
+    pub json: Json,
+    pub path: StorePath,
+}
+
+pub fn prefetch(ev: &mut Evaluator, arg: &str) -> EvalResult<Json> {
+    Ok(prefetch_info(ev, arg)?.json)
+}
+
+pub fn prefetch_info(ev: &mut Evaluator, arg: &str) -> EvalResult<Prefetched> {
+    prefetch_tree(ev, arg)
 }
 
 fn resolve(ev: &mut Evaluator, mut a: Attrs, local: bool) -> EvalResult<Tree> {

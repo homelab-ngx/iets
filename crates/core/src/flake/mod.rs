@@ -8,7 +8,7 @@
 
 pub mod flakeref;
 mod resolve;
-pub use resolve::{prefetch, write_lock};
+pub use resolve::{Prefetched, prefetch, prefetch_info, write_lock};
 
 use std::path::{Component, Path, PathBuf};
 use std::{io, mem};

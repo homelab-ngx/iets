@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use e2e::{Store, code, json, ok, stderr, stdout};
+use serde_json::Value;
 
 fn prefetched(s: &Store, args: &[&str]) -> String {
     let j = json(
@@ -311,6 +312,118 @@ fn nix_flake_lock_takes_leading_experimental_features() {
     }
 }
 
+/// Classic `nix flake prefetch` copies the source to the real store and
+/// prints the JSON Nix 2.36 prints for the same reference.
+#[test]
+fn nix_flake_prefetch_copies_into_store_and_matches_nix_json() {
+    let s = store!();
+    let (archive, _) = tarball(&s);
+    let here = s.dir().display().to_string();
+    s.write("pf/flake.nix", "{ outputs = _: { }; }");
+    s.write("pf/sub/a.txt", "hello\n");
+    let dep = s.dir().join("dep");
+    s.write("dep/flake.nix", "{ outputs = _: { }; }");
+    e2e::git(&dep, &["init", "-q", "-b", "main"]);
+    e2e::git(&dep, &["add", "."]);
+    e2e::git(&dep, &["commit", "-qm", "first"]);
+    let refs = [
+        format!("path:{here}/pf"),
+        format!("{here}/pf"),
+        format!("{here}/dep"),
+        format!("git+file://{here}/dep?ref=main"),
+        archive.clone(),
+        format!("file+file://{here}/pf/sub/a.txt"),
+    ];
+    for r in refs {
+        let args = [
+            "nix",
+            "--extra-experimental-features",
+            "nix-command flakes",
+            "flake",
+            "prefetch",
+            "--json",
+            "--refresh",
+            "--",
+            &r,
+        ];
+        let out = s
+            .iets()
+            .args(args)
+            .env("IETS_NIX_FALLBACK", "never")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{r}: {}", stderr(&out));
+        assert!(
+            !stderr(&out).contains("iets: falling back to"),
+            "{r}: {}",
+            stderr(&out)
+        );
+        let ours: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let nix_out = ok(s.nix("nix").args(&args[1..]));
+        let nix: Value = serde_json::from_slice(&nix_out.stdout).unwrap();
+        assert_eq!(ours, nix, "{r}");
+        assert_eq!(out.stdout, nix_out.stdout, "{r}");
+        let sp = ours["storePath"].as_str().unwrap();
+        assert!(Path::new(sp).exists(), "{r}: {sp}");
+        let path_info = ok(s.nix("nix").args(["path-info", sp]));
+        assert_eq!(stdout(&path_info).trim(), sp, "{r}");
+    }
+}
+
+/// Leading Nix flags before `flake`, and `--`, keep prefetch in iets.
+#[test]
+fn nix_flake_prefetch_takes_leading_flags_and_double_dash() {
+    let s = store!();
+    let here = s.dir().display().to_string();
+    s.write("pf/a.txt", "hello\n");
+    let r = format!("path:{here}/pf");
+    for flag in ["--extra-experimental-features", "--experimental-features"] {
+        let out = s
+            .iets()
+            .args([
+                "nix",
+                flag,
+                "nix-command flakes",
+                "flake",
+                "prefetch",
+                "--json",
+                "--",
+                &r,
+            ])
+            .env("IETS_NIX_FALLBACK", "never")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{flag}: {}", stderr(&out));
+        assert!(
+            !stderr(&out).contains("iets: falling back to"),
+            "{flag}: {}",
+            stderr(&out)
+        );
+        let j: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let sp = j["storePath"].as_str().unwrap();
+        assert!(sp.starts_with(s.store_dir().to_str().unwrap()), "{sp}");
+        assert!(Path::new(sp).exists(), "{sp}");
+    }
+}
+
+/// Native `iets flake prefetch` still leaves the tree in the input store only.
+#[test]
+fn native_flake_prefetch_does_not_copy_into_the_nix_store() {
+    let s = store!();
+    let here = s.dir().display().to_string();
+    s.write("pf/a.txt", "hello\n");
+    let r = format!("path:{here}/pf");
+    let out = s
+        .iets()
+        .args(["flake", "prefetch", "--json", &r])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    let j: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let sp = j["storePath"].as_str().unwrap();
+    assert!(!Path::new(sp).exists(), "{sp}");
+}
+
 /// Every lock iets writes is the one Nix writes for the same flake.
 #[test]
 fn flake_lock_agrees_with_nix() {
@@ -477,11 +590,20 @@ fn flake_lock_refuses() {
         assert!(!s.dir().join("root/flake.lock").exists(), "{inputs}");
     }
     assert_ne!(code(s.iets().args(["flake", "lock", "./cycle"])), 0);
-    // what only Nix can lock, and a prefetch into /nix/store, go to Nix
+    // what only Nix can lock or prefetch, and flags it owns, go to Nix
     for args in [
         &["nix", "flake", "lock", "./root"][..],
         &["nix", "flake", "lock", "nixpkgs"][..],
-        &["nix", "flake", "prefetch", "--json", "./repo"],
+        &["nix", "flake", "prefetch", "--json", "nixpkgs"][..],
+        &[
+            "nix",
+            "flake",
+            "prefetch",
+            "--json",
+            "--out-link",
+            "result",
+            "./repo",
+        ][..],
     ] {
         let out = (s.iets().args(args).env("IETS_NIX_FALLBACK", "never"))
             .output()

@@ -12,6 +12,7 @@ use crate::builtins::{fetch, text};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::eval::{EvalConfig, EvalResult, Evaluator, Pos};
+use crate::flake::flakeref;
 use crate::flake::read_flake_tree;
 use crate::source::{self, AttrVal, Attrs, Lock, SourceRef, lock};
 use crate::store::path::StorePath;
@@ -22,7 +23,35 @@ pub use crate::flake::flakeref::has_scheme;
 pub use crate::source::Tree;
 
 #[doc(inline)]
-pub use crate::flake::{is_flake_ref, parse_attr_path, prefetch, select, write_lock};
+pub use crate::flake::{
+    Prefetched, is_flake_ref, parse_attr_path, prefetch, prefetch_info, select, write_lock,
+};
+
+/// The URL form of an input attribute set, as `nix flake prefetch` prints it.
+pub fn input_url(attrs: &Value) -> Result<String> {
+    let obj = attrs
+        .as_object()
+        .ok_or_else(|| Error::Flake("input attributes are not an object".into()))?;
+    let mut a = Attrs::new();
+    for (k, v) in obj {
+        let v = match v {
+            Value::String(s) => AttrVal::Str(s.clone()),
+            Value::Bool(b) => AttrVal::Bool(*b),
+            Value::Number(n) => AttrVal::Int(n.as_u64().ok_or_else(|| {
+                Error::Flake(format!(
+                    "input attribute '{k}' is not a non-negative integer"
+                ))
+            })?),
+            _ => {
+                return Err(Error::Flake(format!(
+                    "input attribute '{k}' has a bad type"
+                )));
+            }
+        };
+        a.insert(k.clone(), v);
+    }
+    flakeref::attrs_to_string(a)
+}
 
 /// The evaluator for [`prefetch`] and [`write_lock`]: impure, as a moving
 /// reference has no hash yet, with the restrictions of `cfg`.

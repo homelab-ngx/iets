@@ -1,6 +1,6 @@
 //! `nix` (src/nix): the subcommands iets implements — `eval`, `build`,
 //! `derivation show`, `print-dev-env`, `develop`, `search`, `fmt`, `run`,
-//! `flake lock` and `flake prefetch-inputs` — with the same exec fallback as the rest of
+//! `flake lock`, `flake prefetch` and `flake prefetch-inputs` — with the same exec fallback as the rest of
 //! classic mode for everything else.
 //! See `docs/reference/classic.md`.
 
@@ -99,6 +99,20 @@ pub fn main(argv: &[String]) -> i32 {
         "derivation" if rest.get(k).is_some_and(|s| s == "show") => {
             rest.remove(k);
             drvshow::main(argv, &rest)
+        }
+        "flake" if rest.get(k).is_some_and(|s| s == "prefetch") => {
+            let args = match flake_args(&rest, k) {
+                Ok(args) => args,
+                Err(reason) => fallback(NAME, argv, &reason),
+            };
+            if !cli::prefetch::classic_prefetch(&args) {
+                fallback(NAME, argv, "subcommand 'flake'");
+            }
+            match cli::prefetch::run_classic_prefetch(&args) {
+                Ok(()) => 0,
+                Err(b) if b.1.kind == ErrorKind::Unsupported => fallback(NAME, argv, &b.1.msg),
+                Err(b) => report(&b.0, &b.1),
+            }
         }
         "flake" if rest.get(k).is_some_and(|s| s == "lock") => {
             let args = match flake_args(&rest, k) {
