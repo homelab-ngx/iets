@@ -100,8 +100,15 @@ pub fn main(argv: &[String]) -> i32 {
             rest.remove(k);
             drvshow::main(argv, &rest)
         }
-        "flake" if k == 0 && cli::prefetch::classic_lock(&rest) => {
-            match cli::prefetch::run_flake(&rest) {
+        "flake" if rest.get(k).is_some_and(|s| s == "lock") => {
+            let args = match flake_args(&rest, k) {
+                Ok(args) => args,
+                Err(reason) => fallback(NAME, argv, &reason),
+            };
+            if !cli::prefetch::classic_lock(&args) {
+                fallback(NAME, argv, "subcommand 'flake'");
+            }
+            match cli::prefetch::run_flake(&args) {
                 Ok(()) => 0,
                 Err(b) if b.1.kind == ErrorKind::Unsupported => fallback(NAME, argv, &b.1.msg),
                 Err(b) => report(&b.0, &b.1),
@@ -119,24 +126,10 @@ pub fn main(argv: &[String]) -> i32 {
                     .get(k + 1..)
                     .is_some_and(|a| a.iter().any(|s| s == "--json")) =>
         {
-            let mut args = rest[k..].to_vec();
-            let mut i = 0;
-            while i < k {
-                match rest[i].as_str() {
-                    "--extra-experimental-features" | "--experimental-features" => {
-                        if i + 1 >= k {
-                            fallback(NAME, argv, "'flake' flag needs a value");
-                        }
-                        i += 2;
-                    }
-                    "--impure" | "--no-pure-eval" => {
-                        args.push("--impure".into());
-                        i += 1;
-                    }
-                    "--pure-eval" => i += 1,
-                    _ => fallback(NAME, argv, "flag before 'flake' is not implemented"),
-                }
-            }
+            let args = match flake_args(&rest, k) {
+                Ok(args) => args,
+                Err(reason) => fallback(NAME, argv, &reason),
+            };
             cli::flake::inspect(&args)
         }
         s => fallback(NAME, argv, &format!("subcommand '{s}'")),
@@ -158,6 +151,30 @@ fn find_sub(argv: &[String]) -> Result<usize, String> {
         i += 1 + arity;
     }
     Err("no subcommand".into())
+}
+
+/// The `flake` arguments with the flags accepted before it. `rest` is argv
+/// without `flake` at index `k`; any other leading flag falls back to Nix.
+fn flake_args(rest: &[String], k: usize) -> Result<Vec<String>, String> {
+    let mut args = rest[k..].to_vec();
+    let mut i = 0;
+    while i < k {
+        match rest[i].as_str() {
+            "--extra-experimental-features" | "--experimental-features" => {
+                if i + 1 >= k {
+                    return Err("'flake' flag needs a value".into());
+                }
+                i += 2;
+            }
+            "--impure" | "--no-pure-eval" => {
+                args.push("--impure".into());
+                i += 1;
+            }
+            "--pure-eval" => i += 1,
+            _ => return Err("flag before 'flake' is not implemented".into()),
+        }
+    }
+    Ok(args)
 }
 
 /// `Ok(true)`: consumed. `Ok(false)`: not one of ours. `Err`: fall back.
@@ -836,6 +853,21 @@ mod tests {
         let source = format!("{}/abc-source", store_dir());
         assert!(parse_dev_env(&args(&[&source])).is_err());
         assert!(parse_dev_env(&args(&[&format!("path:{source}")])).is_ok());
+    }
+
+    #[test]
+    fn flake_args_accepts_leading_global_flags() {
+        let rest = args(&[
+            "--extra-experimental-features",
+            "nix-command flakes",
+            "lock",
+            "path:.",
+        ]);
+        assert_eq!(flake_args(&rest, 2).unwrap(), args(&["lock", "path:."]));
+        let rest = args(&["--experimental-features", "flakes", "lock"]);
+        assert_eq!(flake_args(&rest, 2).unwrap(), args(&["lock"]));
+        let rest = args(&["--log-format", "raw", "lock"]);
+        assert!(flake_args(&rest, 2).is_err());
     }
 
     #[test]
