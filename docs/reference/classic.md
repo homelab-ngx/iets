@@ -452,6 +452,21 @@ Default `.`, with `--refresh`. It is `iets flake lock`
 `sourcehut:` input, a local source that iets refuses, a flake reference that
 is not local, and any other flag. Nothing is written before it falls back.
 
+#### `nix flake prefetch [FLAKEREF]`
+
+Default `.`, with `--refresh` and the leading experimental-feature flags
+before `flake`, a `--` before the reference. It copies the source into the
+Nix store through the daemon, at the content-addressed path Nix 2.36 gives.
+With `--json` it prints the same bytes Nix 2.36 prints: `hash`, `storePath`,
+`original` and `locked` (a `path`, `git`, `github` or `gitlab` lock has no
+`narHash`; its `lastModified` and other fetcher attributes are kept).
+Without `--json` it prints Nix's `Downloaded '…' to '…' (hash '…').` notice
+on stderr.
+
+Falls back on: any other flag (`--out-link`, `--pretty`, `--help`), a flake
+reference that iets refuses or cannot fetch, more than one reference, and a
+`name` attribute in the input.
+
 #### `nix flake prefetch-inputs [FLAKEREF]`
 
 Default `.`, with the global flags. It fetches every locked input that the
@@ -483,7 +498,7 @@ local, and any other flag.
 - an installable that is not a derivation, under `nix build` or
   `nix derivation show`;
 - `--arg`/`--argstr` with a flake (Nix refuses that);
-- every `nix flake …` command except `lock` (where it can) and `prefetch-inputs`;
+- every `nix flake …` command except `lock` (where it can), `prefetch` (with the flags above) and `prefetch-inputs`;
 - `nix shell`, `nix profile`, `nix store`, `nix copy`, `nix repl`,
   `nix log`, `nix why-depends`, and every other subcommand;
 - any flag not listed in this page.

@@ -28,7 +28,7 @@ pub mod store;
 use help::{arg_error, each_arg};
 
 use crate::api;
-use crate::eval::{Error, Evaluator};
+use crate::eval::{Error, ErrorKind, Evaluator, Pos};
 use crate::lint::{self, Level, Scope};
 use crate::log::{self, Activity};
 use crate::parallel::fiber::StackError;
