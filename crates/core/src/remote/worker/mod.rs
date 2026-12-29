@@ -983,7 +983,7 @@ impl Connection {
         for _ in 0..traces {
             let _have_pos = read_u64(self.r())?;
             let hint = read_str(self.r())?;
-            msg.push_str("\n       … ");
+            msg.push_str("\n… ");
             msg.push_str(&hint);
         }
         Ok(Error::Protocol(msg))

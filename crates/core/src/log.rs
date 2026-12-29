@@ -716,6 +716,23 @@ pub struct Report {
     pub site: Option<Site>,
 }
 
+/// Nix aligns nonempty continuation lines under the message after "error: ".
+/// Keep any indentation in the message itself, e.g. the two hashes of a mismatch.
+fn indent_error(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (i, line) in text.trim_ascii_end().lines().enumerate() {
+        let line = line.trim_ascii_end();
+        if i != 0 {
+            out.push('\n');
+            if !line.is_empty() {
+                out.push_str("       ");
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 impl Report {
     pub fn new(code: &'static str, raw: impl Into<String>) -> Report {
         Report {
@@ -748,16 +765,17 @@ impl Report {
 
     /// The text Nix-style commands print, without the last newline.
     pub fn text(&self) -> String {
-        let mut s = format!("error: {}", self.raw);
+        let mut s = format!("error: {}", self.raw.trim_ascii_end());
         if let Some(p) = &self.pos {
-            s.push_str(&format!("\n       at {p}"));
+            s.push_str(&format!("\nat {p}"));
         }
         for (m, p) in &self.trace {
             match p {
-                Some(p) => s.push_str(&format!("\n       … {m} at {p}")),
-                None => s.push_str(&format!("\n       … {m}")),
+                Some(p) => s.push_str(&format!("\n… {m} at {p}")),
+                None => s.push_str(&format!("\n… {m}")),
             }
         }
+        let mut s = indent_error(&s);
         if let Some(h) = self
             .hint
             .as_ref()
@@ -1035,7 +1053,9 @@ pub fn build_failed(pos: Option<String>, reason: &str, exit: i32, text: Option<&
             None => r.text(),
         });
     }
-    s.log.out(&r.record(&r.text()), text.or(own.as_deref()));
+    let text = text.map(indent_error);
+    s.log
+        .out(&r.record(&r.text()), text.as_deref().or(own.as_deref()));
 }
 
 /// A build result's message as one line: its first line, and the two hashes
@@ -1403,6 +1423,23 @@ mod tests {
         let v = r.record(&text);
         let t = r#"[{"column":9,"file":"«string»:1:9","line":1,"raw_msg":"while calling 'f'"}]"#;
         assert_eq!(v["trace"].to_string(), t);
+    }
+
+    #[test]
+    fn multiline_errors_indent_only_the_rendered_message() {
+        let raw = "one\ntwo\n \n  three\n";
+        let r = Report {
+            trace: vec![("context\nmore".into(), None)],
+            ..Report::new("throw", raw)
+        };
+        let text = r.text();
+        assert_eq!(
+            text,
+            "error: one\n       two\n\n         three\n       … context\n       more"
+        );
+        let record = r.record(&text);
+        assert_eq!(record["msg"], text);
+        assert_eq!(record["raw_msg"], raw);
     }
 
     #[test]
