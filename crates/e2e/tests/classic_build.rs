@@ -310,24 +310,24 @@ fn failures() {
             r#"args = [ "-c" "echo oops; exit 3" ];"#,
         ),
     );
-    c.same_record(
-        "internal-json: a failed build",
-        "build-failed",
-        &f.both(
-            "nix-build",
-            &[&j[..], &["--no-out-link", "-E", &fail]].concat(),
-        ),
-    );
     let fod_attrs = r#"args = [ "-c" "echo hi > $out" ]; outputHashMode = "flat"; outputHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";"#;
     let fod = expr(&s, "fod.nix", &drv("classic-e2e-fod", fod_attrs));
-    c.same_record(
-        "internal-json: a hash mismatch",
-        "hash-mismatch",
-        &f.both(
+    for (code, expr) in [("build-failed", &fail), ("hash-mismatch", &fod)] {
+        let b = f.both(
             "nix-build",
-            &[&j[..], &["--no-out-link", "-E", &fod]].concat(),
-        ),
-    );
+            &[&j[..], &["--no-out-link", "-E", expr]].concat(),
+        );
+        c.same_record(code, code, &b);
+        // Compare the rendered message too, including the margin of each line.
+        let message = |o| {
+            let r = records(&stderr(o))
+                .into_iter()
+                .find(|r| r["level"] == 0 && r.get("raw_msg").is_some())
+                .unwrap();
+            strip_ansi(r["msg"].as_str().unwrap())
+        };
+        assert_eq!(message(&b.ours), message(&b.real), "{code}");
+    }
     let bf = s.iets().args(["build", "-E", &fail]).output().unwrap();
     c.check(
         "iets build: a failed build exits 100",
@@ -543,7 +543,6 @@ fn followed(s: &Store, stderr: &str, who: &str) -> Vec<String> {
         let fields = plain(&r["fields"].to_string());
         let shown = r["level"].as_u64().is_some_and(|l| l <= 3);
         match r["action"].as_str().unwrap() {
-            // the margin of an error is not Nix's
             "msg" if shown => {
                 let words = plain(r["msg"].as_str().unwrap());
                 let words: Vec<&str> = words.split_whitespace().collect();

@@ -507,6 +507,25 @@ fn ci(bin: &Iets) -> Command {
 }
 
 #[rstest]
+fn collector_indents_worker_errors_once(bin: Iets) {
+    let o = ci(&bin)
+        .args([
+            "--max-memory-size",
+            "1024",
+            "--expr",
+            r#"throw "one\n  two""#,
+        ])
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    let err = stderr(&o);
+    assert!(
+        err.contains("worker error: error: one\n         two\n       at "),
+        "{err}"
+    );
+}
+
+#[rstest]
 #[case::walk("0")]
 #[case::collector("1024")]
 fn job_paths_require_utf8(bin: Iets, #[case] memory: &str) {

@@ -52,6 +52,12 @@ pub const MSG_NIX_CONFIG: &str = "nix-config";
 
 pub type Out = Arc<Mutex<Box<dyn Write + Send>>>;
 
+/// The worker sends Report::text(). Remove its margin once before the
+/// collector reports the error, preserving indentation within the message.
+fn worker_error(text: &str) -> Error {
+    Error::Protocol(text.replace("\n       ", "\n"))
+}
+
 pub fn write_out(out: &Out, line: &[u8]) {
     let mut o = out.lock().unwrap();
     let _ = o.write_all(line);
@@ -352,7 +358,7 @@ impl Proc {
                             .find(|(k, _)| k == "error")
                             .and_then(|(_, raw)| serde_json::from_slice::<String>(raw).ok())
                             .unwrap_or_default();
-                        return Err(Error::Protocol(format!("worker error: {msg}")));
+                        return Err(worker_error(&format!("worker error: {msg}")));
                     }
                     let line = Line::from_fields(fields)?;
                     match line {
@@ -381,7 +387,7 @@ impl Proc {
                     && key == "error"
                     && let Ok(msg) = serde_json::from_slice::<String>(raw)
                 {
-                    return Err(Error::Protocol(format!("worker error: {msg}")));
+                    return Err(worker_error(&format!("worker error: {msg}")));
                 }
                 let line = Line::from_fields(fields)?;
                 (sink.lock().unwrap())(line);
@@ -493,7 +499,7 @@ fn collector(shared: &Shared, worker: usize, args: &[String], sink: &Sink) -> Re
                 };
                 (sink.lock().unwrap())(line);
                 if fatal {
-                    return Err(Error::Protocol(text));
+                    return Err(worker_error(&text));
                 }
                 Vec::new()
             }

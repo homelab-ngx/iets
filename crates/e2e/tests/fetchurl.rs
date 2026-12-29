@@ -139,8 +139,8 @@ fn a_wrong_hash_is_refused_with_the_hash_the_file_has(scratch: Scratch) {
     );
     assert_eq!(o.status.code(), Some(1), "{}", stdout(&o));
     let want = format!(
-        "error: hash mismatch in file downloaded from '{url}':\n  \
-         specified: sha256:0000000000000000000000000000000000000000000000000000\n  \
+        "error: hash mismatch in file downloaded from '{url}':\n         \
+         specified: sha256:0000000000000000000000000000000000000000000000000000\n         \
          got:       sha256:{SHA256}\n"
     );
     assert!(stderr(&o).starts_with(&want), "{}", stderr(&o));
