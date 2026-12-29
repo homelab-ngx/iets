@@ -1,0 +1,75 @@
+# Correctness checks of the homelab-ngx fork: the package that homelab ships
+# and the locked checks of flake.nix on x86_64-linux. It publishes nothing and
+# reads no secrets. The workflows inherited from numtide/iets are disabled in
+# the repository settings of the fork, not deleted.
+name: linux
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CHECKS: .#checks.x86_64-linux
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Ubuntu 24.04's AppArmor policy blocks unprivileged user namespaces,
+      # which the e2e tests' chroot builder needs for Nix's build sandbox.
+      - name: Enable the Nix build sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # the action pins the Nix release and the hash of its installer
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # Only an exact key restores: a fallback to an older store would carry
+      # its stale paths into every later cache.
+      - name: Restore the Nix store
+        id: cache
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-linux-v1-${{ hashFiles('flake.nix', 'flake.lock', 'nix/**', 'Cargo.lock', '**/Cargo.toml') }}
+      # What the checks need, without the checks: the toolchain, the compiled
+      # dependencies and the test tools. The profiles keep them from the
+      # garbage collection before the save.
+      - name: Build the inputs of the checks
+        run: |
+          mkdir -p "$RUNNER_TEMP/inputs"
+          nix print-dev-env -L --profile "$RUNNER_TEMP/inputs/default" .#default > /dev/null
+          for check in fmt clippy test doctest; do
+            nix print-dev-env -L --profile "$RUNNER_TEMP/inputs/$check" "$CHECKS.$check" > /dev/null
+          done
+      # before the checks, so that a failed check does not cost the next run
+      # its cache
+      - name: Save the Nix store
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.hit-primary-key != 'true'
+        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ steps.cache.outputs.primary-key }}
+          gc-max-store-size-linux: 0
+      - name: nix build .#default
+        run: |
+          nix build -L .#default
+          result/bin/iets --version
+      # cargo fmt --check, and the lint rules and version of the repository
+      - name: fmt
+        if: ${{ !cancelled() }}
+        run: nix build -L --no-link --keep-going "$CHECKS.fmt" "$CHECKS.ast-grep" "$CHECKS.version"
+      # cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: clippy
+        if: ${{ !cancelled() }}
+        run: nix build -L --no-link "$CHECKS.clippy"
+      # The whole workspace, with the e2e tests against a private nix-daemon
+      # (IETS_TEST_E2E=1, so that none of them may skip)
+      - name: test
+        if: ${{ !cancelled() }}
+        run: nix build -L --no-link --keep-going "$CHECKS.test" "$CHECKS.doctest"
