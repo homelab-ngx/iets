@@ -586,7 +586,11 @@ pub fn write_lock(ev: &mut Evaluator, arg: &str) -> EvalResult<()> {
         .map_err(error)?;
     let tree = source::tree(ev, &fr.source, POS)?;
     let (top, dir) = store_dirs(&tree);
-    let mut read = EvalConfig::new().pure(true).build();
+    let mut read = EvalConfig::new()
+        .pure(true)
+        .restrict_eval(ev.restrict_eval())
+        .allowed_uris(ev.allowed_uris().to_vec())
+        .build();
     read.known = ev.known.clone();
     let mut graph = Graph {
         fetch: ev,
