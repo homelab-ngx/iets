@@ -1255,6 +1255,41 @@ fn relative_file_urls_are_refused_when_confined(bin: Iets, #[values(true, false)
     assert!(stderr(&o).contains("is forbidden in"), "{}", stderr(&o));
 }
 
+/// The fetch runs while reading flake.nix, before there are any inputs to lock.
+#[rstest]
+#[case::denied(
+    "https://other.invalid",
+    "access to URI 'https://example.invalid/f' is forbidden in restricted mode"
+)]
+#[case::allowed("https://example.invalid", "IETS_OFFLINE is set")]
+fn flake_lock_restricts_declarations(bin: Iets, #[case] allowed: &str, #[case] why: &str) {
+    let dir = tempdir().unwrap();
+    fs::write(
+        dir.path().join("flake.nix"),
+        r#"{
+          inputs = builtins.seq (builtins.fetchurl {
+            url = "https://example.invalid/f";
+            sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+          }) {};
+          outputs = _: {};
+        }"#,
+    )
+    .unwrap();
+    let o = bin
+        .cmd()
+        .current_dir(dir.path())
+        .env("IETS_OFFLINE", "1")
+        .env(
+            "NIX_CONFIG",
+            format!("restrict-eval = true\nallowed-uris = {allowed}"),
+        )
+        .args(["flake", "lock"])
+        .output()
+        .unwrap();
+    assert!(!o.status.success(), "{}", stdout(&o));
+    assert!(stderr(&o).contains(why), "{}", stderr(&o));
+}
+
 /// One case per place that checks `allowed-uris`. Nothing is allowed, so
 /// each must fail before it uses a cache or the network.
 #[rstest]
