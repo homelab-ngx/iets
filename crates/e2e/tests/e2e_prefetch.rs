@@ -277,6 +277,40 @@ fn flake_prefetch_and_lock() {
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
+/// Leading Nix flags before `flake` do not send `nix flake lock` to real Nix.
+#[test]
+fn nix_flake_lock_takes_leading_experimental_features() {
+    let s = store!();
+    let here = s.dir().display().to_string();
+    s.write("dep/flake.nix", "{ outputs = _: { }; }");
+    s.write(
+        "root/flake.nix",
+        &format!(r#"{{ inputs.dep.url = "path:{here}/dep"; outputs = _: {{ }}; }}"#),
+    );
+    let root = format!("path:{here}/root");
+    let lock = s.dir().join("root/flake.lock");
+    ok(s.iets()
+        .args(["nix", "flake", "lock", &root])
+        .env("IETS_NIX_FALLBACK", "never"));
+    let expected = fs::read(&lock).unwrap();
+    for flag in ["--extra-experimental-features", "--experimental-features"] {
+        fs::remove_file(&lock).unwrap();
+        let out = s
+            .iets()
+            .args(["nix", flag, "nix-command flakes", "flake", "lock", &root])
+            .env("IETS_NIX_FALLBACK", "never")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{flag}: {}", stderr(&out));
+        assert!(
+            !stderr(&out).contains("iets: falling back to"),
+            "{flag}: {}",
+            stderr(&out)
+        );
+        assert_eq!(fs::read(&lock).unwrap(), expected, "{flag}");
+    }
+}
+
 /// Every lock iets writes is the one Nix writes for the same flake.
 #[test]
 fn flake_lock_agrees_with_nix() {
