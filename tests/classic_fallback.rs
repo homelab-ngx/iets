@@ -299,12 +299,13 @@ fn fallbacks() {
     let o = f
         .ours("nix-instantiate")
         .env("IETS_NIX_FALLBACK", "never")
+        .env("IETS_FALLBACK_FORMAT", "json")
         .args(parse)
         .output()
         .unwrap();
     c.check(
         "IETS_NIX_FALLBACK=never exits 1",
-        o.status.code() == Some(1),
+        o.status.code() == Some(1) && !stderr(&o).contains("@iets "),
         stderr(&o),
     );
     // IETS_NIX_FALLBACK=always execs the real binary even for what iets handles
@@ -376,6 +377,27 @@ fn fallbacks() {
         stdout(&faked).trim() == "FAKE",
         format!("{}{}", stdout(&faked), stderr(&faked)),
     );
+    let event = f
+        .ours("nix-instantiate")
+        .env("IETS_NIX_BIN_DIR", &fake)
+        .env("IETS_NIX_FALLBACK", "always")
+        .env("IETS_FALLBACK_FORMAT", "json")
+        .args(["--log-format", "internal-json"])
+        .args(native)
+        .output()
+        .unwrap();
+    let record = stderr(&event);
+    let json = record.trim().strip_prefix("@iets ").unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(json).unwrap(),
+        serde_json::json!({
+            "event": "fallback",
+            "program": "nix-instantiate",
+            "reason": "IETS_NIX_FALLBACK is always",
+        })
+    );
+    assert!(event.status.success());
+    assert_eq!(stdout(&event).trim(), "FAKE");
     // the file sets it too, for an admin who turned the real nix off
     let toml = s.dir().join("xdg/iets/iets.toml");
     fs::create_dir_all(toml.parent().unwrap()).unwrap();
@@ -402,12 +424,14 @@ fn fallbacks() {
         f.ours("nix-instantiate")
             .env("IETS_NIX_BIN_DIR", &lp)
             .env("PATH", &lp)
+            .env("IETS_FALLBACK_FORMAT", "json")
             .args(parse),
     );
     c.check(
         "nix-bin-dir full of iets: the fallback stops",
         looped.as_ref().is_some_and(|o| {
             o.status.code() == Some(1)
+                && !stderr(o).contains("@iets ")
                 && stderr(o).contains("cannot fall back to nix-instantiate: not found on PATH")
         }),
         looped.as_ref().map(stderr).unwrap_or("timed out".into()),

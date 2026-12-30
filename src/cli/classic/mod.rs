@@ -15,6 +15,7 @@ pub use crate::api::lookup_file_arg;
 use crate::session::exit;
 use crate::sys::process;
 use std::collections::BTreeMap;
+use std::env;
 use std::ffi::OsString;
 use std::process::Command;
 
@@ -54,7 +55,10 @@ pub fn dispatch(name: &str, argv: &[String]) -> i32 {
 /// Execs the real `name` with the same arguments. `nix-fallback = never` makes
 /// this an error instead, so a test can see which cases fall back.
 pub fn fallback(name: &str, argv: &[String], reason: &str) -> ! {
-    log::line(&format!("iets: falling back to {name}: {reason}"));
+    let structured = env::var("IETS_FALLBACK_FORMAT").as_deref() == Ok("json");
+    if !structured {
+        log::line(&format!("iets: falling back to {name}: {reason}"));
+    }
     if Session::current().settings().nix_fallback == NixFallback::Never {
         log::line(&format!("iets: nix-fallback is never, not running {name}"));
         exit(1)
@@ -65,6 +69,12 @@ pub fn fallback(name: &str, argv: &[String], reason: &str) -> ! {
     };
     let mut cmd = Command::new(&real);
     cmd.args(argv.iter().map(|a| argv::os(a)));
+    if structured {
+        // Keep this record independent of Nix's log format, even on forced fallback.
+        let event = serde_json::json!({"event": "fallback", "program": name, "reason": reason});
+        Session::current().log.errln(&format!("@iets {event}"));
+        cmd.env_remove("IETS_FALLBACK_FORMAT");
+    }
     let e = process::exec(&mut cmd, name);
     eprintln!("iets: cannot exec '{}': {e}", real.display());
     exit(1)

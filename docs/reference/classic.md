@@ -596,6 +596,15 @@ iets: falling back to nix-instantiate: '--parse' is not implemented
 | `IETS_NIX_FALLBACK=never` (`nix-fallback = "never"` in `iets.toml`) | print the reason and exit 1 instead of exec'ing |
 | `IETS_NIX_FALLBACK=always` | run the real binary before iets reads anything else, the settings file included, so a broken setting does not stop it |
 
+Set `IETS_FALLBACK_FORMAT=json` to replace the fallback message with one
+record on stderr, even with `--log-format internal-json`. iets writes the
+record just before it tries to execute the real binary. A disabled fallback
+or a missing binary produces only the error.
+
+```
+@iets {"event":"fallback","program":"nix","reason":"IETS_NIX_FALLBACK is always"}
+```
+
 iets looks for the real binary in this order:
 
 1. `IETS_NIX_BIN_DIR/<name>`, when it exists;
